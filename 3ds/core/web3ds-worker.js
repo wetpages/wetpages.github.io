@@ -1619,6 +1619,14 @@ function decodeBase64(text) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
 }
+function checkWasmMagic(bytes, source) {
+  if (!(bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d)) {
+    const got = [...bytes.slice(0, 4)].map((b) => b.toString(16).padStart(2, '0')).join(' ');
+    throw new Error(`core wasm from ${source} has bad magic (${got || 'empty'})`);
+  }
+  logLine(`[web3ds] core wasm loaded from ${source} (${bytes.length} bytes, magic ok)`);
+  return bytes;
+}
 async function loadWasmBinary() {
   try {
     const parts = await Promise.all([0, 1, 2, 3].map(async (i) => {
@@ -1626,19 +1634,15 @@ async function loadWasmBinary() {
       if (!res.ok) throw new Error('chunk ' + i + ' HTTP ' + res.status);
       return res.text();
     }));
-    return decodeBase64(parts.join(''));
-  } catch { /* fall through to single .b64 */ }
+    return checkWasmMagic(decodeBase64(parts.join('')), 'b64 chunks .0-.3');
+  } catch (err) { logLine(`[web3ds] b64 chunk wasm failed: ${err.message || err}`); }
   try {
     const res = await fetch(`./gaemboy3ds.wasm.b64?v=${ASSET_VERSION}`);
-    if (res.ok) return decodeBase64(await res.text());
-  } catch { /* fall through to plain .wasm */ }
+    if (res.ok) return checkWasmMagic(decodeBase64(await res.text()), 'single .b64');
+  } catch (err) { logLine(`[web3ds] single .b64 wasm failed: ${err.message || err}`); }
   const res = await fetch(`./gaemboy3ds.wasm?v=${ASSET_VERSION}`);
   if (!res.ok) throw new Error('Could not load core wasm (HTTP ' + res.status + ')');
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  if (!(bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d)) {
-    throw new Error('Could not load core wasm (bad magic)');
-  }
-  return bytes;
+  return checkWasmMagic(new Uint8Array(await res.arrayBuffer()), 'plain .wasm fetch');
 }
 
 async function createWithMemoryRetry(options) {
