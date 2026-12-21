@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=38';
-import { HybridStateStore } from './state-store.js?v=38';
-import { parseGlslFixes } from './glsl-fix.js?v=38';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=39';
+import { HybridStateStore } from './state-store.js?v=39';
+import { parseGlslFixes } from './glsl-fix.js?v=39';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '38'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '39'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -319,7 +319,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=39');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.postMessage({ type: 'mute', muted });
@@ -334,6 +334,7 @@ function initAudio() {
   audioNode.port.postMessage({
     type: 'init', buffer: memory.buffer, state: base, srcRate: AUDIO_HZ,
     ringPtr: readI('audioRingPtr'), ringFrames: readI('audioRingFrames'),
+    targetMs: Number(urlParams.get('audiobuf')) || 100,
   });
   if (!paused && !muted) audioCtx.resume().catch(() => {});
 }
@@ -427,7 +428,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=38', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=39', import.meta.url), { type: 'module' });
   worker.onerror = (e) => {
     const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
     log('[worker] ' + msg);
