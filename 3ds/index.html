@@ -10,14 +10,53 @@
   // COOP/COEP headers, register the coi service worker and reload once so the
   // WASM core gets SharedArrayBuffer. The included Node/Python servers send
   // the headers directly, so this never runs there. file:// cannot use it.
-  if (!crossOriginIsolated && 'serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  (function () {
+    var KEY = 'web3ds-coi-reload';
+    if (crossOriginIsolated) { // worked: reset the reload guard for next time
+      try { sessionStorage.removeItem(KEY); } catch (e) {}
+      return;
+    }
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+    // Reload-loop guard: at most 3 auto-reloads per minute, then give up and
+    // let the page show its warning instead of spinning forever.
+    function guardAllows() {
+      try {
+        var now = Date.now();
+        var g = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+        if (!g || now - g.t > 60000) g = { n: 0, t: now };
+        if (g.n >= 3) return false;
+        g.n++; g.t = now;
+        sessionStorage.setItem(KEY, JSON.stringify(g));
+        return true;
+      } catch (e) { return true; }
+    }
+    var reloading = false;
+    function reload() {
+      if (reloading) return;
+      reloading = true;
+      if (guardAllows()) location.reload();
+    }
+    // Do NOT reload as soon as register() resolves: the worker is usually
+    // still installing then, so the reloaded page is not controlled yet and
+    // stays non-isolated (that was the GitHub Pages bug). Wait until the
+    // worker actually controls this page, then reload so the navigation
+    // itself goes through the worker and gets COOP/COEP headers.
+    navigator.serviceWorker.addEventListener('controllerchange', reload);
     navigator.serviceWorker.register('./coi-sw.js').then((reg) => {
-      if (!navigator.serviceWorker.controller && !sessionStorage.getItem('web3ds-coi-reloaded')) {
-        sessionStorage.setItem('web3ds-coi-reloaded', '1');
-        location.reload();
-      }
+      // Worker already active (return visit / stale worker) but this page
+      // still is not isolated: a guarded reload puts us under its control.
+      if (reg.active) reload();
+      var sw = reg.installing || reg.waiting;
+      if (sw) sw.addEventListener('statechange', () => {
+        if (sw.state === 'activated') reload();
+      });
+      reg.addEventListener('updatefound', () => {
+        if (reg.installing) reg.installing.addEventListener('statechange', function () {
+          if (this.state === 'activated') reload();
+        });
+      });
     }).catch(() => {});
-  }
+  })();
 </script>
 <style>
   :root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2b3444;--text:#e6edf3;--muted:#8b98a9;--accent:#e60012;--accent2:#2ea6ff;--good:#3fb950;--warn:#d29922}

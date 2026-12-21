@@ -300,8 +300,8 @@ async function boot(file) {
       return;
   }
   if (!crossOriginIsolated) {
-    status('This page is not cross-origin isolated, so the threaded WASM core cannot start. ' +
-           'Run it through the included server:  node server.mjs  →  http://127.0.0.1:8303', 'warn');
+    status('This page is not cross-origin isolated yet, so the threaded WASM core cannot start. ' +
+           'It should reload itself in a moment — if it does not, hard-refresh with Ctrl+Shift+R.', 'warn');
     return;
   }
   // Diag7 pre-flight: can Chrome still create a WebGL2 context at all?
@@ -957,7 +957,7 @@ $('demoBtn').addEventListener('click', async () => {
     }
     boot(new File([blob], 'craftus_reloaded.3dsx'));
   } catch (e) {
-    status('Could not load the demo: ' + e.message + ' (serve the folder with node server.mjs)', 'warn');
+    status('Could not load the demo: ' + e.message + ' — try a hard-refresh (Ctrl+Shift+R)', 'warn');
   }
 });
 $('pauseBtn').addEventListener('click', () => {
@@ -1051,6 +1051,6 @@ $('thumbToggle').addEventListener('change', () => {
   localStorage.setItem('web3ds:v1:settings', JSON.stringify({ thumbnails: $('thumbToggle').checked }));
 });
 if (!crossOriginIsolated)
-  status('Heads-up: this page is not cross-origin isolated, so the core cannot start from a plain file. ' +
-         'Run:  node server.mjs  →  http://127.0.0.1:8303', 'warn');
+  status('Heads-up: this page is not cross-origin isolated yet, so the core cannot start. ' +
+         'It should reload itself in a moment — if it does not, hard-refresh with Ctrl+Shift+R.', 'warn');
 renderSlots();
