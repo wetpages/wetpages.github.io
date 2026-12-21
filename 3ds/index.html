@@ -78,7 +78,13 @@
      stacked in one 400x480 canvas. The frame + labels make the split clear. */
   .console{margin:16px auto 0;width:min(520px,100%);background:#05070a;border:1px solid var(--line);border-radius:16px;padding:12px}
   .screen-wrap{position:relative;width:100%;aspect-ratio:400/480;background:#000;border-radius:8px;overflow:hidden}
-  #screen{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none;cursor:crosshair}
+  #screen{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none;cursor:crosshair;object-fit:contain}
+  /* Fullscreen: keep 400:480, letterboxed + centered on black, never stretched.
+     The wrap itself is sized to the largest 400:480 box that fits the viewport,
+     so hinge/labels (positioned in %) stay aligned with the canvas. */
+  .screen-wrap:fullscreen{width:min(100vw,calc(100vh * 400 / 480));height:min(100vh,calc(100vw * 480 / 400));aspect-ratio:400/480;margin:auto;background:#000;border-radius:0}
+  .screen-wrap:-webkit-full-screen{width:min(100vw,calc(100vh * 400 / 480));height:min(100vh,calc(100vw * 480 / 400));aspect-ratio:400/480;margin:auto;background:#000;border-radius:0}
+  :fullscreen::backdrop{background:#000}
   .screen-label{position:absolute;left:8px;font-size:11px;letter-spacing:.6px;color:#cfe3ff;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:99px;pointer-events:none}
   #labelTop{top:8px} #labelBottom{top:calc(50% + 8px)}
   .hinge{position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;background:linear-gradient(#2b3444,#0d1117,#2b3444);pointer-events:none}
