@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=39';
-import { HybridStateStore } from './state-store.js?v=39';
-import { parseGlslFixes } from './glsl-fix.js?v=39';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=40';
+import { HybridStateStore } from './state-store.js?v=40';
+import { parseGlslFixes } from './glsl-fix.js?v=40';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '39'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '40'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -315,13 +315,17 @@ function failRequests(message) {
 /* audio (AudioWorklet reading the core's shared ring buffer) */
 let audioCtx = null;
 let audioNode = null;
+let audioStats = null; // last stats posted by the audio worklet (v40)
 async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=39');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=40');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
+    audioNode.port.onmessage = ({ data }) => {
+      if (data && data.type === 'audio-stats') audioStats = data;
+    };
     audioNode.port.postMessage({ type: 'mute', muted });
     if (memory) initAudio();
   } catch (err) {
@@ -334,8 +338,10 @@ function initAudio() {
   audioNode.port.postMessage({
     type: 'init', buffer: memory.buffer, state: base, srcRate: AUDIO_HZ,
     ringPtr: readI('audioRingPtr'), ringFrames: readI('audioRingFrames'),
-    targetMs: Number(urlParams.get('audiobuf')) || 100,
+    targetMs: Number(urlParams.get('audiobuf')) || 250,
   });
+  log('[audio] ctx=' + audioCtx.sampleRate + 'Hz src=' + AUDIO_HZ + 'Hz target=' +
+    (Number(urlParams.get('audiobuf')) || 250) + 'ms (WSOLA stretch, rate adapts to game speed)');
   if (!paused && !muted) audioCtx.resume().catch(() => {});
 }
 
@@ -428,7 +434,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=39', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=40', import.meta.url), { type: 'module' });
   worker.onerror = (e) => {
     const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
     log('[worker] ' + msg);
@@ -725,7 +731,10 @@ function updateStats() {
   if (st === 2 && performance.now() - lastHeartbeatAt >= 10000) {
     const fr = readI('framesTotal');
     log('[web3ds] heartbeat frame=' + fr + ' (+' + (fr - lastHeartbeatFrame) + '/10s) fps=' +
-      fps.toFixed(1) + ' status=' + st + ' hidden=' + document.hidden);
+      fps.toFixed(1) + ' status=' + st + ' hidden=' + document.hidden +
+      (audioStats ? ' audio{rate=' + audioStats.rate + ' prod=' + audioStats.prodRate +
+        ' buf=' + audioStats.bufferedMs + '/' + audioStats.targetMs + 'ms underruns=' +
+        audioStats.underrunEvents + ' reprimes=' + audioStats.reprimes + '}' : ' audio{no stats}'));
     lastHeartbeatAt = performance.now(); lastHeartbeatFrame = fr;
   }
   const msgSeq = readI('messageSeq');
@@ -1125,6 +1134,8 @@ $('copyLogBtn').addEventListener('click', async () => {
   const text = 'Web3DS log v' + EXPECTED_VERSION + '\npage: ' + location.href + '\nua: ' + navigator.userAgent +
     '\nstatus: ' + $('status').textContent +
     '\npreflight: count=' + preflightCount + ' passed=' + preflightPassed +
+    '\naudio: ' + (audioStats ? JSON.stringify(audioStats) : 'no stats') +
+    (memory ? ' dropped=' + readI('audioDropped') + ' producedFrames=' + readI('audioFrames') : '') +
     '\n\n' + logLines.join('\n');
   try { await navigator.clipboard.writeText(text); status('Log copied — paste it in chat.', 'good'); }
   catch { download('web3ds-log.txt', text); status('Clipboard blocked, log downloaded as web3ds-log.txt.', 'warn'); }
