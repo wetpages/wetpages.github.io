@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=40';
-import { HybridStateStore } from './state-store.js?v=40';
-import { parseGlslFixes } from './glsl-fix.js?v=40';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=41';
+import { HybridStateStore } from './state-store.js?v=41';
+import { parseGlslFixes } from './glsl-fix.js?v=41';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '40'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '41'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -320,7 +320,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=40');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=41');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -434,7 +434,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=40', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=41', import.meta.url), { type: 'module' });
   worker.onerror = (e) => {
     const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
     log('[worker] ' + msg);
@@ -809,7 +809,7 @@ $('resetBindsBtn')?.addEventListener('click', () => {
   status('Keybinds reset to defaults.', 'good');
 });
 addEventListener('blur', resetInput);
-document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { resetInput(); if (worker) worker.postMessage({ type: 'sync' }); } });
 addEventListener('gamepadconnected', (e) => { $('padInfo').textContent = 'Gamepad: ' + e.gamepad.id; });
 
 /* touch: pointer position over the whole 400x480 frame; core maps it onto the bottom screen */
@@ -959,6 +959,30 @@ function renderSlots() {
   $('storageText').textContent = 'localStorage used by Web3DS: ' + fmtBytes(used) + ' of roughly 5 MB';
   $('storageMeter').style.width = Math.min(100, used / (5 * 1024 * 1024) * 100) + '%';
 }
+// In-game saves (SD/NAND in IDBFS): export/import the whole save folder.
+$('exportSavesBtn')?.addEventListener('click', async () => {
+  if (!worker) { status('Start a game first, then export in-game saves.', 'warn'); return; }
+  try {
+    const r = await requestCommand('export-saves', {}, 30000);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(r.archive);
+    a.download = 'web3ds-in-game-saves.zip';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    status(`Exported ${r.files} in-game save file(s).`, 'good');
+  } catch (e) { status('Export in-game saves failed: ' + e.message, 'bad'); }
+});
+$('importSavesBtn')?.addEventListener('click', () => $('importSavesInput').click());
+$('importSavesInput')?.addEventListener('change', async () => {
+  const f = $('importSavesInput').files[0]; $('importSavesInput').value = '';
+  if (!f) return;
+  if (!worker) { status('Start a game first, then import in-game saves.', 'warn'); return; }
+  if (!confirm('Import in-game saves? Matching save files in this browser get replaced.')) return;
+  try {
+    const r = await requestCommand('import-saves', { archive: new Uint8Array(await f.arrayBuffer()) }, 30000);
+    status(`Imported ${r.files} save file(s) — restart the game to use them.`, 'good');
+  } catch (e) { status('Import in-game saves failed: ' + e.message, 'bad'); }
+});
 $('importBtn').addEventListener('click', () => $('importInput').click());
 $('importInput').addEventListener('change', async () => {
   const f = $('importInput').files[0];

@@ -6,11 +6,11 @@
 // Hosts the Emscripten module in a dedicated worker so the user's game file can be mounted with
 // WORKERFS: the core reads it lazily (FileReaderSync on slices), nothing is copied into memory or
 // uploaded anywhere. Saves live in IDBFS (IndexedDB) and are flushed periodically.
-import createGaemboy3DS from './gaemboy3ds.js?v=40';
-import { createSaveArchive } from './gaemboy3ds-archive.js?v=40';
+import createGaemboy3DS from './gaemboy3ds.js?v=41';
+import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=41';
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=40';
-const ASSET_VERSION = '40';
+  from '../js/glsl-fix.js?v=41';
+const ASSET_VERSION = '41';
 
 const SAVES = '/gaemboy/3ds/saves';
 // libctru homebrew only start NDSP if sdmc:/3ds/dspfirm.cdc exists; Azahar's HLE DSP ignores
@@ -1598,6 +1598,18 @@ async function command(action, data) {
       await syncSaves('backup');
       const entries = collectBackupEntries();
       return { archive: createSaveArchive(entries), files: entries.length };
+    }
+    case 'import-saves': {
+      const entries = parseSaveArchive(data.archive);
+      let total = 0;
+      for (const e of entries) { total += e.data.length; if (total > MAX_BACKUP_BYTES) throw new Error('Save archive over the 512 MB limit.'); }
+      for (const e of entries) {
+        const abs = `${SAVES}/${e.name}`;
+        ensurePath(mod.FS, abs.slice(0, abs.lastIndexOf('/')));
+        mod.FS.writeFile(abs, e.data);
+      }
+      await syncSaves('import');
+      return { files: entries.length };
     }
     default:
       throw new Error(`Operazione sconosciuta: ${action}`);

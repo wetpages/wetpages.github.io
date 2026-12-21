@@ -201,6 +201,9 @@
       <div class="slots" id="slots" style="margin-top:12px"></div>
       <div class="bar" style="justify-content:flex-start">
         <button id="importBtn">Import state file…</button>
+        <button id="exportSavesBtn">⬇ Export in-game saves</button>
+        <button id="importSavesBtn">⬆ Import in-game saves</button>
+        <input type="file" id="importSavesInput" accept=".zip" hidden>
         <input type="file" id="importInput" accept=".web3ds-state,.json" hidden>
         <span class="muted" style="font-size:13px">Save/load hotkeys are remappable in Controls below (default <kbd>F2</kbd> / <kbd>F4</kbd>)</span>
       </div>
@@ -251,6 +254,6 @@
   Not affiliated with Nintendo. Only load decrypted dumps of cartridges you own, or homebrew.
 </footer>
 
-<script type="module" src="./js/app.js?v=40"></script>
+<script type="module" src="./js/app.js?v=41"></script>
 </body>
 </html>
