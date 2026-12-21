@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=36';
-import { HybridStateStore } from './state-store.js?v=36';
-import { parseGlslFixes } from './glsl-fix.js?v=36';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=37';
+import { HybridStateStore } from './state-store.js?v=37';
+import { parseGlslFixes } from './glsl-fix.js?v=37';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '36'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '37'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -71,15 +71,111 @@ function checkVersion(v) {
 }
 const AUDIO_HZ = 32728;
 // libretro joypad ids: B0 Y1 Select2 Start3 Up4 Down5 Left6 Right7 A8 X9 L10 R11 ZL12 ZR13
-const KEYMAP = {
-  KeyK: 8, KeyJ: 0, KeyI: 9, KeyU: 1, KeyQ: 10, KeyE: 11, Digit1: 12, Digit2: 13,
-  Enter: 3, ShiftLeft: 2, ShiftRight: 2,
-  ArrowUp: 4, ArrowDown: 5, ArrowLeft: 6, ArrowRight: 7,
-};
-const STICK_KEYS = {
-  KeyW: ['analogLY', -1], KeyS: ['analogLY', 1], KeyA: ['analogLX', -1], KeyD: ['analogLX', 1],
-  KeyT: ['analogRY', -1], KeyG: ['analogRY', 1], KeyF: ['analogRX', -1], KeyH: ['analogRX', 1],
-};
+// Keybinds: every keyboard input is remappable in the Controls panel.
+// `bit` = libretro joypad id, `axis`/`dir` = analog stick direction,
+// `action` = frontend hotkey. Defaults are the original layout.
+const BINDINGS = [
+  { id: 'cpUp',    label: 'Circle Pad ↑', group: 'Circle Pad', axis: 'analogLY', dir: -1, def: 'KeyW' },
+  { id: 'cpLeft',  label: 'Circle Pad ←', group: 'Circle Pad', axis: 'analogLX', dir: -1, def: 'KeyA' },
+  { id: 'cpDown',  label: 'Circle Pad ↓', group: 'Circle Pad', axis: 'analogLY', dir: 1,  def: 'KeyS' },
+  { id: 'cpRight', label: 'Circle Pad →', group: 'Circle Pad', axis: 'analogLX', dir: 1,  def: 'KeyD' },
+  { id: 'csUp',    label: 'C-Stick ↑',    group: 'C-Stick',    axis: 'analogRY', dir: -1, def: 'KeyT' },
+  { id: 'csLeft',  label: 'C-Stick ←',    group: 'C-Stick',    axis: 'analogRX', dir: -1, def: 'KeyF' },
+  { id: 'csDown',  label: 'C-Stick ↓',    group: 'C-Stick',    axis: 'analogRY', dir: 1,  def: 'KeyG' },
+  { id: 'csRight', label: 'C-Stick →',    group: 'C-Stick',    axis: 'analogRX', dir: 1,  def: 'KeyH' },
+  { id: 'dpUp',    label: 'D-Pad ↑',      group: 'D-Pad',      bit: 4,  def: 'ArrowUp' },
+  { id: 'dpDown',  label: 'D-Pad ↓',      group: 'D-Pad',      bit: 5,  def: 'ArrowDown' },
+  { id: 'dpLeft',  label: 'D-Pad ←',      group: 'D-Pad',      bit: 6,  def: 'ArrowLeft' },
+  { id: 'dpRight', label: 'D-Pad →',      group: 'D-Pad',      bit: 7,  def: 'ArrowRight' },
+  { id: 'btnA',    label: 'A',            group: 'Buttons',    bit: 8,  def: 'KeyK' },
+  { id: 'btnB',    label: 'B',            group: 'Buttons',    bit: 0,  def: 'KeyJ' },
+  { id: 'btnX',    label: 'X',            group: 'Buttons',    bit: 9,  def: 'KeyI' },
+  { id: 'btnY',    label: 'Y',            group: 'Buttons',    bit: 1,  def: 'KeyU' },
+  { id: 'btnL',    label: 'L',            group: 'Buttons',    bit: 10, def: 'KeyQ' },
+  { id: 'btnR',    label: 'R',            group: 'Buttons',    bit: 11, def: 'KeyE' },
+  { id: 'btnZL',   label: 'ZL',           group: 'Buttons',    bit: 12, def: 'Digit1' },
+  { id: 'btnZR',   label: 'ZR',           group: 'Buttons',    bit: 13, def: 'Digit2' },
+  { id: 'start',   label: 'Start',        group: 'System',     bit: 3,  def: 'Enter' },
+  { id: 'select',  label: 'Select',       group: 'System',     bit: 2,  def: 'ShiftLeft' },
+  { id: 'saveState', label: 'Save state', group: 'Hotkeys',    action: 'save', def: 'F2' },
+  { id: 'loadState', label: 'Load state', group: 'Hotkeys',    action: 'load', def: 'F4' },
+];
+const KEYBINDS_KEY = 'web3ds:v1:keybinds';
+let keybinds = {};       // binding id -> e.code
+let codeToBinding = {};  // e.code -> binding
+let capturingBind = null; // binding id waiting for a key press
+function rebuildCodeMap() {
+  codeToBinding = {};
+  for (const b of BINDINGS) if (keybinds[b.id]) codeToBinding[keybinds[b.id]] = b;
+}
+function loadKeybinds() {
+  keybinds = Object.fromEntries(BINDINGS.map((b) => [b.id, b.def]));
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEYBINDS_KEY) || '{}');
+    for (const b of BINDINGS)
+      if (typeof saved[b.id] === 'string' && saved[b.id]) keybinds[b.id] = saved[b.id];
+  } catch { /* corrupt storage: keep defaults */ }
+  rebuildCodeMap();
+}
+function saveKeybinds() {
+  try { localStorage.setItem(KEYBINDS_KEY, JSON.stringify(keybinds)); } catch { /* storage full/blocked */ }
+  rebuildCodeMap();
+}
+function prettyCode(code) {
+  if (!code) return '—';
+  return code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Num ')
+    .replace('ArrowUp', '↑').replace('ArrowDown', '↓').replace('ArrowLeft', '←').replace('ArrowRight', '→')
+    .replace('ShiftLeft', 'L Shift').replace('ShiftRight', 'R Shift')
+    .replace('ControlLeft', 'L Ctrl').replace('ControlRight', 'R Ctrl')
+    .replace('AltLeft', 'L Alt').replace('AltRight', 'R Alt')
+    .replace('Space', 'Space').replace('Escape', 'Esc');
+}
+// Shift/Enter: either side counts when bound to one of the pair (original behaviour).
+function bindingForCode(code) {
+  if (codeToBinding[code]) return codeToBinding[code];
+  const alias = { ShiftRight: 'ShiftLeft', ShiftLeft: 'ShiftRight', NumpadEnter: 'Enter', Enter: 'NumpadEnter' }[code];
+  return alias ? codeToBinding[alias] : undefined;
+}
+function setKeybind(id, code) {
+  // Conflict: swap keys with whoever currently owns this code.
+  const other = BINDINGS.find((b) => b.id !== id && keybinds[b.id] === code);
+  if (other) keybinds[other.id] = keybinds[id];
+  keybinds[id] = code;
+  saveKeybinds();
+  resetInput();
+  renderKeybinds();
+}
+function renderKeybinds() {
+  const host = document.getElementById('keybinds');
+  if (!host) return;
+  host.innerHTML = '';
+  let lastGroup = '';
+  for (const b of BINDINGS) {
+    if (b.group !== lastGroup) {
+      lastGroup = b.group;
+      const h = document.createElement('div');
+      h.className = 'bindgroup'; h.textContent = b.group;
+      host.appendChild(h);
+    }
+    const row = document.createElement('div');
+    row.className = 'bindrow';
+    const name = document.createElement('span');
+    name.textContent = b.label;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'bindkey' + (capturingBind === b.id ? ' capturing' : '');
+    btn.textContent = capturingBind === b.id ? 'press a key… (Esc cancels)' : prettyCode(keybinds[b.id]);
+    btn.title = 'Click, then press a key to rebind ' + b.label;
+    btn.addEventListener('click', () => {
+      capturingBind = capturingBind === b.id ? null : b.id;
+      renderKeybinds();
+      if (capturingBind) btn.blur();
+    });
+    row.append(name, btn);
+    host.appendChild(row);
+  }
+}
+loadKeybinds();
 const PAD_BUTTONS = { 0: 0, 1: 8, 2: 1, 3: 9, 4: 10, 5: 11, 6: 12, 7: 13, 8: 2, 9: 3, 12: 4, 13: 5, 14: 6, 15: 7 };
 
 const $ = (id) => document.getElementById(id);
@@ -331,7 +427,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=36', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=37', import.meta.url), { type: 'module' });
   worker.onerror = (e) => {
     const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
     log('[worker] ' + msg);
@@ -592,9 +688,9 @@ function frame() {
   $('padInfo').textContent = 'Gamepad: ' + (pad.name || 'none detected');
   writeI('buttons', accepting ? keyButtons | pad.buttons : 0);
   const key = { analogLX: 0, analogLY: 0, analogRX: 0, analogRY: 0 };
-  for (const code of keySticks) {
-    const [axisName, dir] = STICK_KEYS[code];
-    key[axisName] += dir;
+  for (const id of keySticks) {
+    const b = BINDINGS.find((x) => x.id === id);
+    if (b && b.axis) key[b.axis] += b.dir;
   }
   const axis = (name, idx) => writeI(name, accepting
     ? Math.round(Math.max(-1, Math.min(1, key[name] || pad.axes[idx])) * 0x7fff) : 0);
@@ -665,15 +761,42 @@ function resetInput() {
 }
 const isControl = (t) => t instanceof Element && !!t.closest('input, textarea, select, button, a, [contenteditable="true"]');
 addEventListener('keydown', (e) => {
-  if (e.code === 'F2') { e.preventDefault(); saveSlot(selectedSlot); return; }
-  if (e.code === 'F4') { e.preventDefault(); loadSlot(selectedSlot); return; }
+  if (capturingBind) {
+    e.preventDefault();
+    const id = capturingBind;
+    capturingBind = null;
+    if (e.code === 'Escape') { renderKeybinds(); return; }
+    setKeybind(id, e.code);
+    status('Keybind updated: ' + BINDINGS.find((b) => b.id === id).label + ' = ' + prettyCode(e.code) +
+      ' (saved, applies immediately).', 'good');
+    return;
+  }
+  const b = bindingForCode(e.code);
+  if (!b) return;
+  if (b.action) {
+    if (isControl(e.target) && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    e.preventDefault();
+    if (!e.repeat) (b.action === 'save' ? saveSlot : loadSlot)(selectedSlot);
+    return;
+  }
   if (!running() || isControl(e.target)) return;
-  if (e.code in KEYMAP) { keyButtons |= 1 << KEYMAP[e.code]; e.preventDefault(); }
-  if (e.code in STICK_KEYS) { keySticks.add(e.code); e.preventDefault(); }
+  if (b.bit !== undefined) { keyButtons |= 1 << b.bit; e.preventDefault(); }
+  if (b.axis) { keySticks.add(b.id); e.preventDefault(); }
 });
 addEventListener('keyup', (e) => {
-  if (e.code in KEYMAP) keyButtons &= ~(1 << KEYMAP[e.code]);
-  if (e.code in STICK_KEYS) keySticks.delete(e.code);
+  const b = bindingForCode(e.code);
+  if (!b) return;
+  if (b.bit !== undefined) keyButtons &= ~(1 << b.bit);
+  if (b.axis) keySticks.delete(b.id);
+});
+renderKeybinds();
+$('resetBindsBtn')?.addEventListener('click', () => {
+  capturingBind = null;
+  keybinds = Object.fromEntries(BINDINGS.map((b) => [b.id, b.def]));
+  saveKeybinds();
+  resetInput();
+  renderKeybinds();
+  status('Keybinds reset to defaults.', 'good');
 });
 addEventListener('blur', resetInput);
 document.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
