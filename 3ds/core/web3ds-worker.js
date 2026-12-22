@@ -6,11 +6,11 @@
 // Hosts the Emscripten module in a dedicated worker so the user's game file can be mounted with
 // WORKERFS: the core reads it lazily (FileReaderSync on slices), nothing is copied into memory or
 // uploaded anywhere. Saves live in IDBFS (IndexedDB) and are flushed periodically.
-import createGaemboy3DS from './gaemboy3ds.js?v=41';
-import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=41';
+import createGaemboy3DS from './gaemboy3ds.js?v=42';
+import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=42';
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=41';
-const ASSET_VERSION = '41';
+  from '../js/glsl-fix.js?v=42';
+const ASSET_VERSION = '42';
 
 const SAVES = '/gaemboy/3ds/saves';
 // libctru homebrew only start NDSP if sdmc:/3ds/dspfirm.cdc exists; Azahar's HLE DSP ignores
@@ -114,7 +114,19 @@ function trackGLContexts() {
           `-> cached repeat (no new context; repeats=${glStats.repeats})`);
       return cached.ctx;
     }
-    const ctx = origGetContext.call(this, type, attrs);
+    // v42 opaque present: PICA framebuffer alpha is often 0 in 3D areas;
+    // with an alpha:true canvas those pixels composite as transparent
+    // (page background shows through / flashing as alpha varies frame to
+    // frame, 3D background looks missing/blue). Force alpha:false on the
+    // display canvas so presented RGB is always opaque. ?opaque=0 opts out
+    // (presentDiag.opaque set from boot message; default on).
+    let useAttrs = attrs;
+    if (isGL && this.width > 1 && presentDiag.opaque !== false) {
+      useAttrs = { ...(attrs || {}), alpha: false };
+      if (!presentDiag.opaqueLogged) { presentDiag.opaqueLogged = true;
+        logLine('[web3ds-present] opaque canvas forced (alpha:false) so 3D alpha=0 areas cannot flash/show through'); }
+    }
+    const ctx = origGetContext.call(this, type, useAttrs);
     if (isGL) {
       if (ctx) {
         if (!cached) glStats.distinctCanvases++;
@@ -261,7 +273,7 @@ const shaderDiag = {
 // to the default framebuffer, and are the presented pixels actually black?
 // ?present=probe|magenta|flush|finish from the page (boot message).
 const presentDiag = {
-  mode: '', ctx: null, curDrawFBO: undefined, viewport: '',
+  mode: '', opaque: true, opaqueLogged: false, ctx: null, curDrawFBO: undefined, viewport: '',
   ticksTotal: 0, draws: 0, drawsDefault: 0, blits: 0, blitsDefault: 0,
   clearsDefault: 0, bindsDefault: 0, fbBad: 0, fbBadSeen: new Set(),
   lastPresentAt: 0, compileWaitMs: 0, compileWaitMax: 0, heartbeats: 0,
@@ -293,15 +305,15 @@ function presentHeartbeat() {
       gl.bindFramebuffer(0x8D40, null); // FRAMEBUFFER -> default (read+draw)
       gl.readPixels(0, 0, w, h, 0x1908, 0x1401, px); // RGBA/UNSIGNED_BYTE
       if (prevFBO) gl.bindFramebuffer(0x8CA9, prevFBO);
-      let topNonBlack = 0, botNonBlack = 0, topN = 0, botN = 0;
+      let topNonBlack = 0, botNonBlack = 0, topN = 0, botN = 0, alphaZero = 0, sampled = 0;
       for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
         const i = (y * w + x) * 4;
-        const nonBlack = px[i] > 8 || px[i+1] > 8 || px[i+2] > 8;
+        const nonBlack = px[i] > 8 || px[i+1] > 8 || px[i+2] > 8; sampled++; if (px[i+3] < 8) alphaZero++;
         if (y >= h / 2) { topN++; if (nonBlack) topNonBlack++; }
         else { botN++; if (nonBlack) botNonBlack++; }
       }
       line += ` probe topNonBlack=${Math.round(100*topNonBlack/Math.max(1,topN))}% ` +
-        `bottomNonBlack=${Math.round(100*botNonBlack/Math.max(1,botN))}% glError=0x${gl.getError().toString(16)}`;
+        `bottomNonBlack=${Math.round(100*botNonBlack/Math.max(1,botN))}% alphaZero=${Math.round(100*alphaZero/Math.max(1,sampled))}% glError=0x${gl.getError().toString(16)}`;
     } catch (err) { line += ` probeFailed=${err?.message || err}`; }
   }
   logLine(line);
@@ -1721,6 +1733,7 @@ self.onmessage = async ({ data }) => {
   if (Array.isArray(data.glslFixes)) shaderDiag.fixes = data.glslFixes;
   shaderDiag.dump = !!data.shaderDump;
   presentDiag.mode = typeof data.present === 'string' ? data.present : '';
+  presentDiag.opaque = data.opaque !== false;
   if (presentDiag.mode) logLine(`[web3ds-present] mode=${presentDiag.mode}`);
   logLine(`[web3ds-shader] diagnostics on; glsl fixes: ${shaderDiag.fixes.join(', ') || 'none'}` +
     (shaderDiag.dump ? '; shader dump ON' : ''));

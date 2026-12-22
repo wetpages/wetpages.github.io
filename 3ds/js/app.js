@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=41';
-import { HybridStateStore } from './state-store.js?v=41';
-import { parseGlslFixes } from './glsl-fix.js?v=41';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=42';
+import { HybridStateStore } from './state-store.js?v=42';
+import { parseGlslFixes } from './glsl-fix.js?v=42';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '41'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '42'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -320,7 +320,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=41');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=42');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -434,7 +434,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=41', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=42', import.meta.url), { type: 'module' });
   worker.onerror = (e) => {
     const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
     log('[worker] ' + msg);
@@ -660,13 +660,13 @@ async function boot(file) {
   navigator.storage?.persist?.().catch(() => {});
   if (offscreen) {
     // managedCache:true = core reads the picked file lazily; no giant ROM copy in browser storage.
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode, canvas: offscreen }, [offscreen]);
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0', canvas: offscreen }, [offscreen]);
   } else {
     if (!extraArgs.includes('--sw')) extraArgs.push('--sw');
     try { swCtx = canvas.getContext('2d'); }
     catch { swCtx = freshCanvas().getContext('2d'); } // transferred canvas: never throw here
     status('Software renderer (no OffscreenCanvas/WebGL2 path) — heavy 3D games will be slow.', 'warn');
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode });
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0' });
   }
   canvas.focus({ preventScroll: true });
 }
