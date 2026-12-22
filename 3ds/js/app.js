@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=42';
-import { HybridStateStore } from './state-store.js?v=42';
-import { parseGlslFixes } from './glsl-fix.js?v=42';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=43';
+import { HybridStateStore } from './state-store.js?v=43';
+import { parseGlslFixes } from './glsl-fix.js?v=43';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '42'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '43'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -201,6 +201,48 @@ const pendingRequests = new Map();
 let frameLoopStarted = false;
 let statsTimer = null;
 let shaderErrorShown = false;
+// v43 crash capture + auto-restart: never show "unknown error (?:?)".
+// The worker posts the real reason ('worker-error'); a bare page-side
+// ErrorEvent (empty message = wasm trap / pthread death / OOM / GPU
+// process died) is explained as such with the last core log lines.
+// Auto-restart is opt-in (crash-bar checkbox, persisted) and fires at
+// most once per boot; a second crash shows the bar instead of looping.
+let autoRestartUsed = false;
+let workerCrashShown = false;
+function describeCrash(data = {}) {
+  const reason = String(data.reason || '').trim() ||
+    [data.name, data.message].filter(Boolean).join(': ').trim();
+  if (reason && reason !== 'Error') return reason;
+  return 'the browser reported no message — this usually means a WASM trap, ' +
+    'out of memory, or the GPU process died';
+}
+function handleWorkerCrash(data = {}) {
+  if (workerCrashShown) { log('[worker] (further crash report suppressed) ' + describeCrash(data)); return; }
+  workerCrashShown = true;
+  const reason = describeCrash(data);
+  const where = data.filename ? ` (${data.filename}:${data.lineno || '?'}:${data.colno || '?'})` : '';
+  const tail = (data.lastLogs && data.lastLogs.length ? data.lastLogs : logLines).slice(-6).join(' | ');
+  log('[worker] crashed: ' + reason + where);
+  if (data.stack) for (const l of String(data.stack).split('\n').slice(0, 12)) log('[worker]   ' + l);
+  $('coreBadge').textContent = 'Core: worker crashed';
+  failRequests('Worker crashed: ' + reason);
+  const auto = localStorage.getItem('web3ds:v1:auto-restart') === '1';
+  if (auto && !autoRestartUsed && currentFile) {
+    autoRestartUsed = true;
+    status('Worker crashed (' + reason + ') — auto-restarting the same game once…', 'warn');
+    log('[web3ds] auto-restart after crash (once per boot): ' + reason);
+    renderLog();
+    setTimeout(() => restartGame().catch((e) => status('Auto-restart failed: ' + e.message, 'warn')), 600);
+    return;
+  }
+  const msg = 'The emulator worker stopped: ' + reason + where +
+    (tail ? ' Last core lines: ' + tail : '') +
+    ' — Restart game, try the software renderer (slower, bypasses GPU shader issues), ' +
+    'or Copy log below and paste it when reporting.';
+  status(msg, 'warn');
+  showCrashBar(msg);
+  renderLog();
+}
 let shaderReport = ''; // full failing-shader sources from the worker (copy/paste diagnostics)
 let keyButtons = 0;
 const keySticks = new Set();
@@ -320,7 +362,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=42');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=43');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -420,6 +462,7 @@ async function boot(file) {
   ensureAudio();
   hideCrashBar();
   shaderErrorShown = false;
+  workerCrashShown = false;
   loadFailShown = false;
   gpuFailShown = false;
   gpuLostShown = false;
@@ -434,16 +477,12 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=42', import.meta.url), { type: 'module' });
-  worker.onerror = (e) => {
-    const msg = (e.message || 'unknown error') + ' (' + (e.filename || '?') + ':' + (e.lineno || '?') + ')';
-    log('[worker] ' + msg);
-    $('coreBadge').textContent = 'Core: worker crashed';
-    status('The emulator worker stopped: ' + msg, 'warn');
-    showCrashBar('The emulator worker stopped: ' + msg +
-      ' — restart the same game, or try the software renderer (slower, but bypasses GPU shader issues).');
-    failRequests('Worker stopped: ' + msg);
-  };
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=43', import.meta.url), { type: 'module' });
+  worker.onerror = (e) => handleWorkerCrash({
+    name: e.error?.name, message: e.message || e.error?.message,
+    stack: e.error?.stack, filename: e.filename, lineno: e.lineno, colno: e.colno });
+  worker.onmessageerror = () => handleWorkerCrash({
+    message: 'a worker message could not be deserialized (messageerror)' });
   worker.onmessage = ({ data }) => {
     switch (data.type) {
       case 'hello': checkVersion(data.version); break;
@@ -478,6 +517,10 @@ async function boot(file) {
       case 'logs':
         for (const line of data.lines) log(line);
         if (data.dropped) log('… ' + data.dropped + ' log lines omitted');
+        break;
+      case 'worker-error':
+        checkVersion(data.version);
+        handleWorkerCrash(data);
         break;
       case 'error':
         $('coreBadge').textContent = 'Core: failed to load';
@@ -529,6 +572,7 @@ async function boot(file) {
           status('Core shared-state mismatch (' + data.stateSize + ' B, expected ' + STATE_SIZE + ').', 'warn');
           return;
         }
+        setTimeout(() => { autoRestartUsed = false; }, 30000); // stable 30s re-arms auto-restart
         log('WASM core ready in ' + (performance.now() - t0).toFixed(0) + ' ms');
         $('pauseBtn').disabled = false;
         $('muteBtn').disabled = false;
@@ -1165,6 +1209,12 @@ $('copyLogBtn').addEventListener('click', async () => {
   catch { download('web3ds-log.txt', text); status('Clipboard blocked, log downloaded as web3ds-log.txt.', 'warn'); }
 });
 $('crashRestartBtn').addEventListener('click', () => restartGame());
+{ const cb = $('autoRestartChk');
+  if (cb) { cb.checked = localStorage.getItem('web3ds:v1:auto-restart') === '1';
+    cb.addEventListener('change', () => {
+      localStorage.setItem('web3ds:v1:auto-restart', cb.checked ? '1' : '0');
+      log('[web3ds] auto-restart after crash: ' + (cb.checked ? 'ON (once per boot)' : 'off'));
+    }); } }
 $('crashSwBtn').addEventListener('click', () => restartGame(true));
 $('crashCacheBtn').addEventListener('click', () => clearShaderCache(true));
 $('clearCacheBtn').addEventListener('click', () => {

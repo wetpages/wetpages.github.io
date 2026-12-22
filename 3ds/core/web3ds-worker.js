@@ -6,11 +6,11 @@
 // Hosts the Emscripten module in a dedicated worker so the user's game file can be mounted with
 // WORKERFS: the core reads it lazily (FileReaderSync on slices), nothing is copied into memory or
 // uploaded anywhere. Saves live in IDBFS (IndexedDB) and are flushed periodically.
-import createGaemboy3DS from './gaemboy3ds.js?v=42';
-import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=42';
+import createGaemboy3DS from './gaemboy3ds.js?v=43';
+import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=43';
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=42';
-const ASSET_VERSION = '42';
+  from '../js/glsl-fix.js?v=43';
+const ASSET_VERSION = '43';
 
 const SAVES = '/gaemboy/3ds/saves';
 // libctru homebrew only start NDSP if sdmc:/3ds/dspfirm.cdc exists; Azahar's HLE DSP ignores
@@ -192,8 +192,42 @@ function releaseGLContexts() {
   glContexts.clear();
   return lost;
 }
-self.addEventListener('error', (e) => { logLine('[worker-error] ' + (e.message || e)); flushLogs(); });
-self.addEventListener('unhandledrejection', (e) => { logLine('[worker-error] unhandled: ' + (e.reason?.stack || e.reason)); flushLogs(); });
+// v43: a bare ErrorEvent reaching the page often has empty message/filename
+// (wasm traps, pthread deaths, OOM) and rendered as "unknown error (?:?)".
+// Capture the real reason HERE, where e.error/stack exist, post it to the
+// page as a structured 'worker-error', and preventDefault so the empty
+// event does not also bubble up and overwrite it.
+function describeWorkerError(err, extra = {}) {
+  const e = err && typeof err === 'object' ? err : null;
+  return {
+    name: e?.name || extra.name || 'Error',
+    message: String(e?.message || (typeof err === 'string' ? err : '') || extra.message || ''),
+    stack: String(e?.stack || extra.stack || ''),
+    filename: extra.filename || '', lineno: extra.lineno || 0, colno: extra.colno || 0,
+  };
+}
+let workerErrorReported = 0;
+function reportWorkerError(kind, err, extra = {}) {
+  const d = describeWorkerError(err, extra);
+  const reason = (d.name + (d.message ? ': ' + d.message : '')).trim();
+  logLine(`[worker-error] ${kind}: ${reason}` +
+    (d.filename ? ` (${d.filename}:${d.lineno}:${d.colno})` : ''));
+  if (d.stack) for (const l of d.stack.split('\n').slice(0, 12)) logLine('[worker-error]   ' + l);
+  logLine(glStatsLine());
+  flushLogs();
+  if (++workerErrorReported > 5) return; // crash loop: log only, don't spam page
+  post('worker-error', { version: ASSET_VERSION, kind, ...d, reason,
+    stats: { ...glStats }, lastLogs: recentLogs.slice(-25) });
+}
+self.addEventListener('error', (e) => {
+  e.preventDefault();
+  reportWorkerError('error', e.error || e.message,
+    { message: e.message, filename: e.filename, lineno: e.lineno, colno: e.colno });
+});
+self.addEventListener('unhandledrejection', (e) => {
+  e.preventDefault();
+  reportWorkerError('unhandledrejection', e.reason);
+});
 setInterval(flushLogs, 250);
 
 // ---------------------------------------------------------------- perf breakdown
