@@ -92,6 +92,11 @@ class Gaemboy3DSAudio extends AudioWorkletProcessor {
         this.ola.fill(0);
         this.olaW.fill(0);
         this.ready = true;
+      } else if (data.type === 'release') {
+        // v44: drop the old core's shared buffer so restart/renderer-switch
+        // can actually free its 1 GB before the new worker allocates.
+        this.ready = false; this.primed = false;
+        this.i32 = null; this.i16 = null;
       } else if (data.type === 'mute') {
         this.muted = data.muted;
       } else if (data.type === 'stats') {

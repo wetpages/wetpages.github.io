@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=43';
-import { HybridStateStore } from './state-store.js?v=43';
-import { parseGlslFixes } from './glsl-fix.js?v=43';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=44';
+import { HybridStateStore } from './state-store.js?v=44';
+import { parseGlslFixes } from './glsl-fix.js?v=44';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '43'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '44'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -235,10 +235,14 @@ function handleWorkerCrash(data = {}) {
     setTimeout(() => restartGame().catch((e) => status('Auto-restart failed: ' + e.message, 'warn')), 600);
     return;
   }
+  const advice = useSw
+    ? ' — This was already the software renderer (low-memory profile). Restart game, ' +
+      'or reload the tab first to fully free the old core memory, then load again. ' +
+      'Copy log below and paste it when reporting.'
+    : ' — Restart game, try the software renderer (slower, bypasses GPU shader issues), ' +
+      'or Copy log below and paste it when reporting.';
   const msg = 'The emulator worker stopped: ' + reason + where +
-    (tail ? ' Last core lines: ' + tail : '') +
-    ' — Restart game, try the software renderer (slower, bypasses GPU shader issues), ' +
-    'or Copy log below and paste it when reporting.';
+    (tail ? ' Last core lines: ' + tail : '') + advice;
   status(msg, 'warn');
   showCrashBar(msg);
   renderLog();
@@ -362,7 +366,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=43');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=44');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -477,7 +481,7 @@ async function boot(file) {
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=43', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=44', import.meta.url), { type: 'module' });
   worker.onerror = (e) => handleWorkerCrash({
     name: e.error?.name, message: e.message || e.error?.message,
     stack: e.error?.stack, filename: e.filename, lineno: e.lineno, colno: e.colno });
@@ -674,6 +678,21 @@ async function boot(file) {
     citra_enable_motion: 'enabled',
     citra_motion_sensitivity: '100',
   };
+  if (useSw) {
+    // v44 software-renderer low-memory profile. Mario Party Island Tour
+    // died at boot in SW mode with a messageless worker stop (wasm trap /
+    // OOM): SW rendering is CPU-heavy and the old defaults also paid for
+    // New-3DS RAM (256 MB guest vs 128 MB), the PICA shader JIT and the
+    // disk shader cache, none of which the software rasterizer needs.
+    // Explicit URL params still win (?new3ds=1, ?shaderjit=1, ?diskcache=1).
+    if (urlParams.get('new3ds') !== '1') coreOptions.citra_is_new_3ds = 'disabled';
+    if (!urlParams.has('shaderjit')) coreOptions.citra_use_shader_jit = 'disabled';
+    if (!urlParams.has('diskcache')) coreOptions.citra_use_disk_shader_cache = 'disabled';
+    coreOptions.citra_resolution_factor = '1';
+    log('[web3ds] software low-memory profile: new_3ds=' + coreOptions.citra_is_new_3ds +
+        ' shader_jit=' + coreOptions.citra_use_shader_jit +
+        ' disk_cache=' + coreOptions.citra_use_disk_shader_cache + ' resolution=1x');
+  }
   for (const [k, v] of Object.entries(coreOptions)) extraArgs.push(`--opt=${k}=${v}`);
   log('[web3ds] renderer=' + (useSw ? 'software' : 'WebGL2 GPU') +
       ' shaders=' + (urlParams.get('shaders') === 'async' ? 'async' : 'sync') +
@@ -704,13 +723,13 @@ async function boot(file) {
   navigator.storage?.persist?.().catch(() => {});
   if (offscreen) {
     // managedCache:true = core reads the picked file lazily; no giant ROM copy in browser storage.
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0', canvas: offscreen }, [offscreen]);
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: useSw, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0', canvas: offscreen }, [offscreen]);
   } else {
     if (!extraArgs.includes('--sw')) extraArgs.push('--sw');
     try { swCtx = canvas.getContext('2d'); }
     catch { swCtx = freshCanvas().getContext('2d'); } // transferred canvas: never throw here
     status('Software renderer (no OffscreenCanvas/WebGL2 path) — heavy 3D games will be slow.', 'warn');
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0' });
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0' });
   }
   canvas.focus({ preventScroll: true });
 }
@@ -1085,13 +1104,20 @@ async function restartGame(swOverride) {
   const file = currentFile;
   try { if (worker) await requestCommand('sync-saves', {}, 5000); } catch { /* crashed/slow worker: saves already synced periodically */ }
   await shutdownWorker(); // lose GL contexts explicitly (diag7)
+  // v44: drop every reference to the old core's shared memory BEFORE the
+  // new worker allocates its own. The audio worklet held the whole 1 GB
+  // buffer and the page held `memory`, so a renderer switch/restart could
+  // OOM-trap the new worker at boot with no message.
+  try { audioNode?.port.postMessage({ type: 'release' }); } catch { /* audio optional */ }
+  audioStats = null;
+  memory = null;
+  base = 0;
   if (worker) worker.terminate();
   worker = null;
   // Diag8: give Chrome a beat to actually free the old worker's contexts
   // before the new worker asks for one (exhaustion "every time" on restart).
-  await new Promise((r) => setTimeout(r, 300));
-  memory = null;
-  base = 0;
+  // Software mode gets longer: its worker + shared memory are the big ones.
+  await new Promise((r) => setTimeout(r, useSw ? 900 : 300));
   swCtx = null;
   swImage = null;
   lastSeq = 0;
