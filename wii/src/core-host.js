@@ -698,6 +698,23 @@ export class EmulatorHost {
     if (perf.present && !q.has("present")) this.presentationScale = perf.present;
     if (perf.queue && !q.has("queue")) this.presentationQueueSize = perf.queue;
     if (perf.pacing && !q.has("pacing")) this.presentationPacing = perf.pacing;
+    // gpu63: smooth-but-slow — profile values were set on the host only,
+    // never synced to the adapter created in the constructor, so the
+    // worker kept queue=4/smooth pacing. Sync every perf field, force
+    // speed=1 (a saved slow speed setting must not slow Galaxy), and
+    // timedrift so the throttle recovers stall time instead of
+    // conceding it (slow-motion at high fps). URL flags still win.
+    if (perf.speed && !q.has("speed")) this.emulationSpeed = perf.speed;
+    if (perf.timedrift && !q.has("timedrift")) this.correctTimeDrift = true;
+    if (this.adapter) {
+      this.adapter.presentationScale = this.presentationScale;
+      this.adapter.presentationQueueSize = this.presentationQueueSize;
+      this.adapter.presentationPacing = this.presentationPacing;
+      this.adapter.cpuOverclock = this.cpuOverclock;
+      this.adapter.emulationSpeed = this.emulationSpeed;
+      this.adapter.correctTimeDrift = this.correctTimeDrift;
+      this.adapter.fastSoftwareRaster = this.fastSoftwareRaster;
+    }
     return true;
   }
   setDiagMode(mode) { this.diagMode = mode; }

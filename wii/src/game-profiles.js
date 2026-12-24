@@ -52,10 +52,10 @@ export const GAME_PROFILES = {
   // software stays the default on performance, not on correctness.
   RM8E01: { renderer: "hardware", why: "Mario Party 8 smooth on GPU (WebWii gpu2+)" },
   RM8P01: { renderer: "hardware", why: "Mario Party 8 GPU" },
-  RMGE01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 4, pacing: "auto" } },
-  RMGP01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 4, pacing: "auto" } },
-  RMGJ01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 4, pacing: "auto" } },
-  RMGK01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 4, pacing: "auto" } },
+  RMGE01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 2, pacing: "direct", speed: 1, timedrift: true } },
+  RMGP01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 2, pacing: "direct", speed: 1, timedrift: true } },
+  RMGJ01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 2, pacing: "direct", speed: 1, timedrift: true } },
+  RMGK01: { renderer: "hardware", why: "Galaxy hardware WebGPU like Shubin auto default, full res (gpu54); ?video=software overrides", perf: { present: 1, queue: 2, pacing: "direct", speed: 1, timedrift: true } },
   RMCE01: { renderer: "software", why: "44% vs ~100% game speed; hardware renders correctly but is slower" },
   SOUE01: { renderer: "software", why: "hardware unverified in gameplay; no Wii Remote input yet" }
 };

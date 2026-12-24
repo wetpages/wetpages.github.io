@@ -7,12 +7,12 @@ if ($('coi')) $('coi').textContent = 'isolation: ' + (window.crossOriginIsolated
 // gpu26: build banner -- header badge (static HTML) + this log line +
 // FPS readout, so a screenshot/log proves which build is running and
 // a stale server on 8410 can't masquerade as the new build.
-log('[build] WebWii build gpu62 (pointer diagnostic overlay removed)');
+log('[build] WebWii build gpu63 (Space also A; SMG speed: perf syncs to adapter, queue2/direct/timedrift, speed=1)');
 // ---------- keybinds (Web3DS pattern: click -> press key, swap, reset, persist) ----------
 const GROUPS = [
   ['Wii Remote', [['wiimote_up','D-Pad Up','ArrowUp'],['wiimote_down','D-Pad Down','ArrowDown'],
     ['wiimote_left','D-Pad Left','ArrowLeft'],['wiimote_right','D-Pad Right','ArrowRight'],
-    ['wiimote_a','A','KeyX'],['wiimote_a_click','A (also)','MouseLeft'],['wiimote_b','B (trigger)','KeyZ'],['wiimote_1','1','Digit1'],
+    ['wiimote_a','A','KeyX'],['wiimote_a_click','A (also)','MouseLeft'],['wiimote_a_space','A (also)','Space'],['wiimote_b','B (trigger)','KeyZ'],['wiimote_1','1','Digit1'],
     ['wiimote_2','2','Digit2'],['wiimote_plus','+','Equal'],['wiimote_minus','−','Minus'],
     ['wiimote_home','Home','KeyH'],['wiimote_shake','Shake','Space'],
     ['wiimote_shake_up','Shake Up','KeyI'],['wiimote_shake_down','Shake Down','KeyK'],

@@ -152,7 +152,7 @@ function withCoi(res) {
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
 const CACHE_FOR = (path) => path.startsWith('3ds/') ? 'wetpages-3ds-v48-offline1'
-  : path.startsWith('wii/') ? 'wetpages-wii-gpu62-offline1' : CACHE;
+  : path.startsWith('wii/') ? 'wetpages-wii-gpu63-offline1' : CACHE;
 async function precache() {
   let done = 0;
   await Promise.all(PRECACHE.map(async (path) => {

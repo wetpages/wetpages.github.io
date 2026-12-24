@@ -22,7 +22,7 @@ const codeToButton = new Map();
 
 // Keyboard Wii Remote buttons follow the remappable binds saved by
 // js/app.js (wiimote_* ids), falling back to the defaults.
-const KEY_IDS = { wiimote_a:"A", wiimote_a_click:"A", wiimote_b:"B", wiimote_1:"1", wiimote_2:"2",
+const KEY_IDS = { wiimote_a:"A", wiimote_a_click:"A", wiimote_a_space:"A", wiimote_b:"B", wiimote_1:"1", wiimote_2:"2",
   wiimote_plus:"PLUS", wiimote_minus:"MINUS", wiimote_home:"HOME",
   wiimote_up:"D_UP", wiimote_down:"D_DOWN", wiimote_left:"D_LEFT",
   wiimote_right:"D_RIGHT", wiimote_shake:"SHAKE",
@@ -48,20 +48,25 @@ const KEY_DEFAULTS = { KeyX:"A", KeyZ:"B", Digit1:"1", Digit2:"2", Equal:"PLUS",
   ArrowLeft:"D_LEFT", ArrowRight:"D_RIGHT", Space:"SHAKE",
   KeyI:"SHAKE_UP", KeyK:"SHAKE_DOWN", KeyJ:"SHAKE_LEFT", KeyL:"SHAKE_RIGHT",
   KeyU:"SHAKE_FORWARD", KeyO:"SHAKE_BACK" };
-function keyButton(code) {
-  try {
-    const saved = JSON.parse(localStorage.getItem("webwii:v1:keybinds") || "{}");
-    for (const [id, btn] of Object.entries(KEY_IDS))
-      if (saved[id] === code) return btn;
-    // Remapped set wins, except ids added after the save (shake dirs)
-    // keep their defaults until rebound.
-    const dflt = KEY_DEFAULTS[code];
-    if (dflt) { const id = Object.keys(KEY_IDS).find(k => KEY_IDS[k] === dflt);
-      if (id && !saved[id]) return dflt; }
-    if (Object.keys(KEY_IDS).some(id => saved[id])) return null;
-  } catch {}
-  return KEY_DEFAULTS[code] || null;
+// gpu63: one key can press several buttons (Space = A + Shake by default).
+const KEY_ID_DEFAULTS = { wiimote_a:"KeyX", wiimote_a_click:"MouseLeft", wiimote_a_space:"Space",
+  wiimote_b:"KeyZ", wiimote_1:"Digit1", wiimote_2:"Digit2", wiimote_plus:"Equal",
+  wiimote_minus:"Minus", wiimote_home:"KeyH", wiimote_up:"ArrowUp", wiimote_down:"ArrowDown",
+  wiimote_left:"ArrowLeft", wiimote_right:"ArrowRight", wiimote_shake:"Space",
+  wiimote_shake_up:"KeyI", wiimote_shake_down:"KeyK", wiimote_shake_left:"KeyJ",
+  wiimote_shake_right:"KeyL", wiimote_shake_forward:"KeyU", wiimote_shake_back:"KeyO" };
+function keyButtons(code) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("webwii:v1:keybinds") || "{}"); } catch {}
+  const out = [];
+  for (const [id, btn] of Object.entries(KEY_IDS)) {
+    // Saved bind wins; ids added after the save keep their default
+    // (wiimote_a_space=Space applies even with old saved keybinds).
+    if ((saved[id] || KEY_ID_DEFAULTS[id]) === code && !out.includes(btn)) out.push(btn);
+  }
+  return out;
 }
+function keyButton(code) { return keyButtons(code)[0] || null; }
 
 function applyDeadzonePad(v) { return Math.abs(v) < 0.18 ? 0 : v; }
 function currentPad() {
@@ -99,14 +104,14 @@ function startCapture(kind, name) {
 addEventListener("keydown", e => {
   if (e.code === "Escape") capturing = null;
   if (/INPUT|TEXTAREA|SELECT/.test(e.target?.tagName || "")) return;
-  const wm = keyButton(e.code);
-  if (wm) { keys.add(wm); codeToButton.set(e.code, wm); }
+  const wms = keyButtons(e.code);
+  if (wms.length) { for (const wm of wms) keys.add(wm); codeToButton.set(e.code, wms); }
   const nc = nunchukKeyButton(e.code);
   if (nc) nunchukKeys.add(nc);
 });
 addEventListener("keyup", e => {
-  const wm = codeToButton.get(e.code) || keyButton(e.code);
-  if (wm) keys.delete(wm);
+  const wms = codeToButton.get(e.code) || keyButtons(e.code);
+  for (const wm of [].concat(wms)) keys.delete(wm);
   codeToButton.delete(e.code);
   const nc = nunchukKeyButton(e.code);
   if (nc) nunchukKeys.delete(nc);

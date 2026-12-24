@@ -1104,7 +1104,7 @@ async function mountFile(file) {
   lg?.add("info", `[disc] Picked "${file.name}" (${formatBytes(file.size)}). Loading core + disc…`);
   watchdog.arm();
   try {
-    await applyGameProfile(file); lg?.add("info", `[boot] video=${host.videoBackend} jitwarmup=${host.ppcWasmJitWarmupFrames} tier=${host.ppcWasmJitTier} fastsw=${host.fastSoftwareRaster} oc=${host.cpuOverclock} pacing=${host.presentationPacing} present=${host.presentationScale} queue=${host.presentationQueueSize} (gpu54 Shubin defaults)`);
+    await applyGameProfile(file); lg?.add("info", `[boot] video=${host.videoBackend} jitwarmup=${host.ppcWasmJitWarmupFrames} tier=${host.ppcWasmJitTier} fastsw=${host.fastSoftwareRaster} oc=${host.cpuOverclock} pacing=${host.presentationPacing} present=${host.presentationScale} queue=${host.presentationQueueSize} speed=${host.emulationSpeed} timedrift=${host.correctTimeDrift} (gpu63)`);
     const game = await host.mountFile(file);
     lg?.add("info", `[disc] Mounted: ${game.name || file.name}` +
       (game.gameId ? ` · id ${game.gameId}` : "") +
