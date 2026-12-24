@@ -1,0 +1,130 @@
+/* WebWii theme — same visual language as Web3DS (dark panels, badges, blue accent).
+   Loaded by index.html (start screen) and play.html (after upstream styles.css,
+   where these rules override the CRT look without touching core wiring). */
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2b3444;--text:#e6edf3;
+  --muted:#8b98a9;--accent:#2ea6ff;--accent-dark:#0b5fa5;--good:#3fb950;--warn:#d29922;
+  --surface:#161b22;--surface-2:#1c2330;--cabinet:#161b22;--cabinet-dark:#0d1117;
+  --glass:#000;--button:#1c2330;--button-hover:#232d3f;--focus:#2ea6ff;--blue:#2ea6ff;
+  --green:#3fb950;--amber:#d29922}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header.ww{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header.ww h1{font-size:22px;margin:0} header.ww h1 span{color:var(--accent)}
+header.ww a{color:var(--accent);text-decoration:none}
+.badge{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+.badge b{color:var(--good)} .badge.warn{color:var(--warn);border-color:var(--warn)}
+main.ww{display:grid;grid-template-columns:minmax(360px,640px) 1fr;gap:18px;padding:18px 20px;max-width:1400px;margin:0 auto}
+@media(max-width:900px){main.ww{grid-template-columns:1fr}}
+.stack{display:flex;flex-direction:column;gap:18px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h2,.panel summary{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+.panel summary{cursor:pointer;margin:0} .panel details[open] summary{margin-bottom:10px}
+.muted{color:var(--muted)} .good{color:var(--good)} .warn{color:var(--warn)}
+.steps{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px;padding:0;list-style:none}
+.steps li{flex:1;min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:13.5px}
+.steps b{display:block;color:var(--accent);font-size:12px;text-transform:uppercase;letter-spacing:.8px;margin-bottom:2px}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:26px 20px;text-align:center;cursor:pointer;background:var(--panel)}
+#drop:hover,#drop.over{border-color:var(--accent);background:var(--panel2)}
+#drop .big{font-size:19px;font-weight:700}
+#drop .small{color:var(--muted);font-size:13px;margin-top:6px}
+.console{margin:16px auto 0;background:#05070a;border:1px solid var(--line);border-radius:16px;padding:12px}
+.screen-wrap{position:relative;width:100%;aspect-ratio:4/3;background:#000;border-radius:8px;overflow:hidden}
+.screen-wrap canvas{width:100%;height:100%;display:block}
+.screen-wrap:fullscreen{width:min(100vw,calc(100vh * 4 / 3));height:min(100vh,calc(100vw * 3 / 4));aspect-ratio:4/3;margin:auto;background:#000;border-radius:0}
+:fullscreen::backdrop{background:#000}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;justify-content:center;align-items:center}
+button,.btn{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 14px;font-size:14px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
+button:hover,.btn:hover{border-color:var(--accent)}
+button.primary,.btn.primary{background:var(--accent-dark);border-color:var(--accent);color:#fff;font-weight:700;font-size:16px;padding:12px 22px}
+button:disabled{opacity:.45;cursor:not-allowed}
+#status{margin-top:12px;font-size:13.5px;min-height:20px;text-align:center}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{color:var(--muted);font-weight:600;white-space:nowrap}
+kbd{background:#0a0e14;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px;font:12px ui-monospace,monospace}
+.keys{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 18px}
+.keys h3{grid-column:1/-1;margin:10px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+.keyrow{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13.5px;padding:2px 0}
+.keybtn{min-width:72px;justify-content:center;padding:4px 10px;font:12.5px ui-monospace,monospace}
+.keybtn.listening{border-color:var(--warn);color:var(--warn)}
+.keybtn.pressed{background:var(--accent);color:#04121f}
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.slot{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--panel2)}
+.slot .bar{justify-content:flex-start;margin-top:8px} .slot button{padding:5px 9px;font-size:12.5px}
+#log{background:#05070a;border:1px solid var(--line);border-radius:10px;padding:10px;font:11.5px/1.5 ui-monospace,Consolas,monospace;height:150px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+footer.ww{padding:16px 20px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);max-width:1400px;margin:0 auto}
+footer.ww a{color:var(--accent)}
+/* play.html overrides: flatten the CRT cabinet into the 3DS-style console frame */
+.app-shell{background:var(--bg)}
+.topbar{border-bottom:1px solid var(--line);background:var(--bg)}
+.crt-set{background:#05070a;border:1px solid var(--line);border-radius:16px;box-shadow:none}
+.crt-bezel{background:#000;border-radius:8px;box-shadow:none}
+.scanlines{display:none}
+.control-panel .panel-block,.control-panel .settings-panel{background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.status-pill{border:1px solid var(--line);border-radius:999px;color:var(--muted);background:transparent}
+.transport button,.transport .file-button{border-radius:9px}
+#padMapList button{padding:6px 10px;font-size:13px}
+#padLive{font-family:ui-monospace,monospace;font-size:12px;color:var(--muted);word-break:break-all}
+.ww-wrap{max-width:1400px;margin:0 auto;padding:14px 20px 0}
+
+/* kid-easy one page: hide diagnostics/settings, big obvious buttons */
+.topbar,.control-panel,.lcd-strip,.screen-osd,.touch-controls{display:none!important}
+.workspace{display:block!important;max-width:1100px;margin:0 auto;padding:0 20px}
+.transport button,.transport .file-button{font-size:16px;padding:12px 16px}
+.drop-badge{font-size:18px}
+
+/* Wii Remote diagram beside the game window (hidden in fullscreen) */
+.workspace{display:grid!important;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start;max-width:1400px}
+.remote-diagram{position:sticky;top:14px}
+.remote-diagram h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.8px;color:var(--muted)}
+.remote-flex{display:flex;gap:12px;align-items:flex-start}
+.wiimote-svg{width:104px;flex:0 0 auto;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
+.wm-body{fill:#e8ecf1;stroke:#9aa7b5;stroke-width:2}
+.wm-btn{fill:#cfd8e2;stroke:#8b98a9;stroke-width:1.5;transition:fill .08s}
+.wm-a{fill:#b9d9f5}.wm-b{fill:#f5c6b9}
+.wm-dark{fill:#5b6a7a}
+.wm-text{fill:#33404f;font:700 14px system-ui,sans-serif;text-anchor:middle;pointer-events:none}
+.wm-text.small{font-size:11px}.wm-text.dark{fill:var(--muted)}
+.wm-led{fill:#2ea6ff}
+.wm-btn.pressed{fill:var(--accent)}
+.remote-keys{list-style:none;margin:0;padding:0;flex:1;min-width:0}
+.remote-keys li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3.5px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.remote-keys kbd{white-space:nowrap}
+.remote-keys kbd.pressed{background:var(--accent);color:#04121f;border-color:var(--accent)}
+.remote-note{font-size:12.5px;margin:10px 0 0}
+body:has(:fullscreen) .remote-diagram{display:none!important}
+@media(max-width:980px){
+  .workspace{grid-template-columns:1fr}
+  .remote-diagram{position:static}
+  .remote-flex{justify-content:center}
+  .remote-keys{max-width:340px}
+}
+
+/* visible log panel (open by default, under the game) */
+.log-panel{margin:14px 0}
+.log-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.log-head h2{margin:0}
+.log-head #logState{flex:1;font-size:13.5px}
+#logView{background:#05070a;border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+  font:12px/1.55 ui-monospace,Consolas,monospace;height:220px;overflow:auto;
+  white-space:pre-wrap;word-break:break-word;margin:10px 0 0;color:var(--text)}
+.crash-banner{background:#3d1414;border:1px solid #f85149;color:#ffb4ae;border-radius:10px;
+  padding:12px 14px;font-size:15px;margin-top:10px}
+body:has(:fullscreen) .log-panel{display:none!important}
+
+/* FPS counter beside the game window (side panel, near Wii Remote diagram);
+   tiny corner readout only in fullscreen, when the side panel is hidden */
+.fps-side{background:#05070a;border:2px solid var(--line);border-radius:12px;
+  padding:10px 14px;margin:0 0 14px;text-align:center;color:#fff;
+  font:800 30px/1.15 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.fps-side[hidden]{display:none!important}
+.fps-fs{display:none;position:absolute;right:10px;top:10px;z-index:5;pointer-events:none;
+  background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.35);
+  border-radius:8px;padding:3px 9px;font:700 14px/1.2 system-ui,sans-serif;
+  font-variant-numeric:tabular-nums;text-shadow:0 1px 3px #000}
+.crt-set:fullscreen .fps-fs{display:block}
+.fps-fs[hidden]{display:none!important}
+
+/* horizontal/sideways Wii Remote: diagram rotates like the real thing */
+.wiimote-diagram{transition:transform .25s}
+body.wiimote-horizontal .wiimote-diagram{transform:rotate(-90deg) scale(.6);margin:64px -24px}

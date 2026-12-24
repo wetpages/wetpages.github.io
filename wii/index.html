@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebWii — drop a game, it plays</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='8' y='22' width='84' height='56' rx='10' fill='%232ea6ff'/%3E%3Ccircle cx='50' cy='50' r='13' fill='%230d1117'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./src/styles.css">
+<link rel="stylesheet" href="./webwii.css">
+<script src="./js/log-panel.js"></script>
+<script>
+  // Cross-origin isolation for static hosts (GitHub Pages): register coi-sw
+  // and reload once it controls the page (same pattern as Web3DS).
+  (function () {
+    if (window.crossOriginIsolated) { sessionStorage.removeItem('webwii-coi'); return; }
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+    var guard = JSON.parse(sessionStorage.getItem('webwii-coi') || '{"n":0,"t":0}');
+    function reload() {
+      if (Date.now() - guard.t > 60000) guard = { n: 0, t: Date.now() };
+      if (guard.n >= 3) return;
+      guard.n++; guard.t = Date.now();
+      sessionStorage.setItem('webwii-coi', JSON.stringify(guard));
+      location.reload();
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', reload);
+    navigator.serviceWorker.register('./coi-sw.js').then(function (reg) {
+      if (reg.active && !navigator.serviceWorker.controller) reload();
+    }).catch(function () {});
+  })();
+</script>
+</head>
+<body>
+<header class="ww">
+  <h1>Web<span>Wii</span></h1>
+  <span class="badge">Wii games in your browser</span>
+  <span class="badge warn">Wii Remote wired into the core 🎮</span>
+  <span class="badge" id="coi">isolation: ?</span>
+  <span class="badge" id="buildBadge">build gpu56</span>
+</header>
+<div class="ww-wrap">
+<ol class="steps">
+  <li><b>1 · Pick your game</b>Click the big blue button, or drop the game file on the screen</li>
+  <li><b>2 · Wait a few seconds</b>It starts all by itself</li>
+  <li><b>3 · Play!</b>Keyboard, gamepad, or VEX V5 controller</li>
+</ol>
+<div class="bar" style="margin:0 0 14px">
+  <label class="btn primary" for="romInput" style="font-size:20px;padding:16px 30px;cursor:pointer">📀 Pick a game</label>
+  <button id="bigFullscreen" type="button" style="font-size:17px;padding:14px 22px">⛶ Fullscreen</button>
+  <button id="orientationToggleBtn" type="button" aria-pressed="false" title="Turn the Wii Remote sideways (horizontal) or upright (vertical)" style="font-size:17px;padding:14px 22px">🎮 Remote: ↕ Vertical</button>
+  <button id="diagCycleBtn" type="button" title="Cycle every graphics diagnostic (blue-3D hunt)" style="font-size:17px;padding:14px 22px">🔬 Auto-diagnose</button>
+  <button id="shakeTargetBtn" type="button" aria-pressed="false" title="Choose what the shake keys shake: Wii Remote or Nunchuk" style="font-size:17px;padding:14px 22px">🫨 Shake: Wii Remote</button>
+</div>
+<p class="muted" style="text-align:center;margin:0 0 14px">Wii games only. Needs desktop Chrome. Only games you own — no games included. Wii Remote: mouse points, X = A, Z = B — or use your VEX V5 controller.</p>
+</div>
+<div id="diagOverlay" style="display:none;position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:9999;background:#000d;color:#ff0;font:700 28px system-ui;padding:12px 22px;border:3px solid #ff0;border-radius:12px;text-align:center;pointer-events:none"></div>
+<div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="mark" aria-hidden="true"></span>
+          <div>
+            <h1>WebWii</h1>
+            <p id="coreLabel">WebAssembly host</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-pill" id="statusPill">Booting</span>
+          <button class="icon-button" id="overlayToggle" type="button" title="Toggle FPS overlay" aria-pressed="true">FPS</button>
+          <button class="icon-button" id="debugToggle" type="button" title="Toggle diagnostics" aria-expanded="false" aria-controls="debugPanel">DBG</button>
+          <button class="icon-button tip" id="panelToggle" type="button"
+                  data-tip="Show or hide the side panel" aria-expanded="true"
+                  aria-controls="controlPanel" aria-label="Hide side panel">PANEL</button>
+          <button class="icon-button" id="fullscreenButton" type="button" title="Fullscreen" aria-label="Fullscreen">[]</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="play-area" aria-label="Emulator">
+          <div class="crt-set" id="dropZone">
+            <!-- LCD strip in the bezel. Carries the game identity that used to
+                 live in the side panel, so the panel can be hidden entirely
+                 without losing what is loaded. -->
+            <div class="lcd-strip" aria-hidden="true">
+              <span class="lcd-title" id="lcdTitle">NO DISC</span>
+              <span class="lcd-meta" id="lcdMeta"></span>
+            </div>
+            <div class="crt-bezel">
+              <div class="screen-viewport">
+                <canvas id="screen" width="640" height="480" aria-label="Emulator screen"></canvas><div id="pointerLockPrompt" hidden style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;background:rgba(0,0,0,.78);color:#fff;padding:14px 20px;border-radius:12px;font-size:18px;text-align:center;pointer-events:none">🖱 Click the game to center + lock your mouse<br><span style="font-size:13px;opacity:.85">Wii pointer starts in the middle · Esc unlocks</span></div>
+                <div class="blank-probe-notice" id="blankProbeNotice" role="status" hidden></div>
+                <div class="screen-osd" id="screenHud">
+                  <span><strong id="hudFps">0</strong> present</span>
+                  <span><strong id="hudVisualFps">0</strong> visual</span>
+                  <span><strong id="hudSpeed">0%</strong> speed</span>
+                  <span><strong id="hudLatency">0f</strong> lag</span>
+                  <span><strong id="hudJit">JIT off</strong></span>
+                  <span id="hudResolution">640x480</span>
+                  <span><strong id="hudCoreFps">0</strong> core</span>
+                  <span><strong id="hudFrame">0</strong> frame</span>
+                  <span><strong id="hudGlSwap">0</strong> gl</span>
+                  <span><strong id="hudMode">-</strong></span>
+                  <span><strong id="hudWatchdog">0/0</strong> wd</span>
+                  <span><strong id="hudGap">0/0</strong>ms gap</span>
+                  <span><strong id="hudGlError">0x0</strong> glerr</span>
+                  <span><strong id="hudDraw">0/0</strong> draw</span>
+                  <span><strong id="hudNz">0</strong> nz</span>
+                  <span><strong id="hudUnderDrop">0/0</strong> u/d</span>
+                  <span><strong id="hudQueue">0/0</strong> q</span>
+                  <span><strong id="hudJitCache">0/0</strong> jitc</span>
+                  <span><strong id="hudRunloop">-/-</strong>us runloop</span>
+                  <span><strong id="hudWgx">-</strong> wgx</span>
+                  <span id="hudStatus" style="opacity:.7"></span>
+                </div>
+                <div class="fps-fs" id="fpsFs" aria-hidden="true"><span id="fpsFsValue">0</span> FPS · <span id="fpsFsSpeed">0%</span></div>
+                <div class="drop-badge" id="dropBadge">Drop disc</div>
+                <div class="scanlines" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="crt-footer">
+              <span class="power-light"></span>
+              <div class="transport" aria-label="Playback controls">
+                <label class="file-button tip" data-tip="Open a Wii disc image">
+                  <span class="glyph" aria-hidden="true">&#x23CF;</span>
+                  <span class="btn-text">Open disc</span>
+                  <input id="romInput" type="file" accept=".iso,.rvz,.wbfs,.wad,.dol,.elf">
+                </label>
+                <button id="runButton" class="tip" type="button" data-tip="Pause or resume emulation" aria-label="Pause">
+                  <span class="glyph" aria-hidden="true">&#x23F8;</span><span class="btn-text">Pause</span>
+                </button>
+                <button id="resetButton" class="tip" type="button" data-tip="Reset the console" aria-label="Reset">
+                  <span class="glyph" aria-hidden="true">&#x21BB;</span><span class="btn-text">Reset</span>
+                </button>
+                <button id="muteButton" class="tip" type="button" data-tip="Mute or unmute audio" aria-label="Muted">
+                  <span class="glyph" aria-hidden="true">&#x1F507;</span><span class="btn-text">Mute</span>
+                </button>
+                <span class="transport-sep" aria-hidden="true"></span>
+                <button id="saveButton" class="tip" type="button" data-tip="Save state to a slot" aria-label="Save state">
+                  <span class="glyph" aria-hidden="true">&#x1F4BE;</span><span class="btn-text">Save state</span>
+                </button>
+                <button id="loadButton" class="tip" type="button" data-tip="Load state from a slot" aria-label="Load state">
+                  <span class="glyph" aria-hidden="true">&#x21BA;</span><span class="btn-text">Load state</span>
+                </button>
+                <button id="dlStateButton" class="tip" type="button" data-tip="Download the current save state" aria-label="Download state">
+                  <span class="glyph" aria-hidden="true">&#x2B07;</span><span class="btn-text">Download .sav</span>
+                </button>
+                <label class="file-button tip" data-tip="Upload a save state file" aria-label="Upload state">
+                  <span class="glyph" aria-hidden="true">&#x2B06;</span>
+                  <input id="ulStateInput" type="file" accept=".sav">
+                </label>
+              </div>
+                            <label class="aspect-select tip" data-tip="Screen aspect ratio">
+                <span class="sr-only">Aspect ratio</span>
+                <select id="aspectSelect">
+                  <option value="4:3" selected>4:3</option>
+                  <option value="16:9">16:9</option>
+                </select>
+              </label>
+              <span class="volume-dial tip" data-tip="Volume">
+                            <input id="volumeDial" type="range" min="0" max="100" value="100"
+                            aria-label="Volume" orient="vertical">
+                            <span class="dial-face" aria-hidden="true"><i></i></span>
+                            </span>
+                            </div>
+                            </div>
+                            
+                            <div class="touch-controls" aria-label="Touch controls">
+                            <div class="touch-dpad">
+                            <button data-touch-button="D_UP" aria-label="D-pad up">Up</button>
+                            <button data-touch-button="D_LEFT" aria-label="D-pad left">Left</button>
+                            <button data-touch-button="D_RIGHT" aria-label="D-pad right">Right</button>
+                            <button data-touch-button="D_DOWN" aria-label="D-pad down">Down</button>
+                            </div>
+                            <div class="touch-face">
+                            <button data-touch-button="B" aria-label="B">B</button>
+                            <button data-touch-button="A" aria-label="A">A</button>
+                            </div>
+                            </div>
+                            </section>
+
+                            <aside class="remote-diagram panel" aria-label="Wii Remote keyboard diagram">
+                              <div class="fps-side" id="fpsBig" aria-label="Frames per second"><span id="fpsBigValue">0</span> unique FPS · <span id="fpsBigSpeed">0%</span> speed<div style="font-size:13px;opacity:.75"><span id="fpsBigPresent">0</span> repaints/s · <span id="resReadout">resolution —</span></div></div>
+                              <h2>🎮 Wii Remote keys</h2>
+                              <div class="remote-flex">
+                              <svg class="wiimote-svg wiimote-diagram" viewBox="0 0 120 340" role="img" aria-label="Diagram of a Wii Remote">
+                                <rect x="28" y="6" width="64" height="328" rx="30" class="wm-body"/>
+                                <rect x="48" y="14" width="24" height="7" rx="3.5" class="wm-dark"/>
+                                <!-- D-pad -->
+                                <path d="M52 44 h16 v12 h12 v16 h-12 v12 h-16 v-12 h-12 v-16 h12 z" class="wm-btn" data-diagram-id="wiimote_up wiimote_down wiimote_left wiimote_right"/>
+                                <circle cx="60" cy="64" r="4" class="wm-dark"/>
+                                <!-- A -->
+                                <circle cx="60" cy="112" r="15" class="wm-btn wm-a" data-diagram-id="wiimote_a"/>
+                                <text x="60" y="117" class="wm-text">A</text>
+                                <!-- - Home + -->
+                                <circle cx="42" cy="148" r="8" class="wm-btn" data-diagram-id="wiimote_minus"/><text x="42" y="152" class="wm-text small">−</text>
+                                <circle cx="60" cy="148" r="8" class="wm-btn" data-diagram-id="wiimote_home"/><text x="60" y="152" class="wm-text small">⌂</text>
+                                <circle cx="78" cy="148" r="8" class="wm-btn" data-diagram-id="wiimote_plus"/><text x="78" y="152" class="wm-text small">+</text>
+                                <!-- speaker dots -->
+                                <g class="wm-dark"><circle cx="52" cy="176" r="2"/><circle cx="60" cy="176" r="2"/><circle cx="68" cy="176" r="2"/><circle cx="52" cy="186" r="2"/><circle cx="60" cy="186" r="2"/><circle cx="68" cy="186" r="2"/></g>
+                                <!-- 1 2 -->
+                                <circle cx="60" cy="222" r="12" class="wm-btn" data-diagram-id="wiimote_1"/><text x="60" y="227" class="wm-text">1</text>
+                                <circle cx="60" cy="258" r="12" class="wm-btn" data-diagram-id="wiimote_2"/><text x="60" y="263" class="wm-text">2</text>
+                                <!-- player LEDs -->
+                                <g class="wm-led"><rect x="42" y="306" width="7" height="5" rx="2"/><rect x="53" y="306" width="7" height="5" rx="2" opacity=".25"/><rect x="64" y="306" width="7" height="5" rx="2" opacity=".25"/><rect x="75" y="306" width="7" height="5" rx="2" opacity=".25"/></g>
+                                <!-- B trigger on the back -->
+                                <path d="M92 96 q14 10 0 34 z" class="wm-btn wm-b" data-diagram-id="wiimote_b"/>
+                                <text x="103" y="119" class="wm-text small dark">B</text>
+                              </svg>
+                              <ul class="remote-keys">
+                                <li><span>🖱 Point</span><kbd>Mouse</kbd></li>
+                                <li><span>D-Pad ↑</span><kbd data-bind-label="wiimote_up">↑</kbd></li>
+                                <li><span>D-Pad ↓</span><kbd data-bind-label="wiimote_down">↓</kbd></li>
+                                <li><span>D-Pad ←</span><kbd data-bind-label="wiimote_left">←</kbd></li>
+                                <li><span>D-Pad →</span><kbd data-bind-label="wiimote_right">→</kbd></li>
+                                <li><span>A button</span><span><kbd data-bind-label="wiimote_a">X</kbd> / <kbd data-bind-label="wiimote_a_click">🖱 Click</kbd></span></li>
+                                <li><span>B trigger (back)</span><kbd data-bind-label="wiimote_b">Z</kbd></li>
+                                <li><span>− / ⌂ / +</span><span><kbd data-bind-label="wiimote_minus">-</kbd> <kbd data-bind-label="wiimote_home">H</kbd> <kbd data-bind-label="wiimote_plus">=</kbd></span></li>
+                                <li><span>1 button</span><kbd data-bind-label="wiimote_1">1</kbd></li>
+                                <li><span>2 button</span><kbd data-bind-label="wiimote_2">2</kbd></li>
+                                <li><span>Shake</span><kbd data-bind-label="wiimote_shake">Space</kbd></li>
+                                <li><span>Shake ↑ / ↓</span><span><kbd data-bind-label="wiimote_shake_up">I</kbd> <kbd data-bind-label="wiimote_shake_down">K</kbd></span></li>
+                                <li><span>Shake ← / →</span><span><kbd data-bind-label="wiimote_shake_left">J</kbd> <kbd data-bind-label="wiimote_shake_right">L</kbd></span></li>
+                                <li><span>Shake fwd / back</span><span><kbd data-bind-label="wiimote_shake_forward">U</kbd> <kbd data-bind-label="wiimote_shake_back">O</kbd></span></li>
+                                <li><span>↔ Horizontal / vertical</span><kbd data-bind-label="toggle_orientation">T</kbd></li>
+                                <li><span>🫨 Shake target swap</span><kbd data-bind-label="swap_shake_target">N</kbd></li>
+                              </ul>
+                              </div>
+                              <h2 style="margin-top:14px">🥊 Nunchuk keys</h2>
+                              <div class="remote-flex">
+                              <svg class="wiimote-svg" viewBox="0 0 120 300" role="img" aria-label="Diagram of a Nunchuk">
+                                <path d="M60 8 q6 26 2 44" fill="none" stroke="#8b98a9" stroke-width="5"/>
+                                <path d="M34 52 q26 -14 52 0 q10 60 4 110 q-4 70 -18 108 q-6 16 -12 16 q-6 0 -12 -16 q-14 -38 -18 -108 q-6 -50 4 -110 z" class="wm-body"/>
+                                <circle cx="60" cy="92" r="24" class="wm-dark"/>
+                                <circle cx="60" cy="92" r="15" class="wm-btn" data-diagram-id="nunchuk_up nunchuk_down nunchuk_left nunchuk_right"/>
+                                <circle cx="60" cy="140" r="11" class="wm-btn" data-diagram-id="nunchuk_c"/><text x="60" y="145" class="wm-text">C</text>
+                                <path d="M88 118 q16 8 4 34 l-8 -4 q6 -16 -2 -26 z" class="wm-btn" data-diagram-id="nunchuk_z"/>
+                                <text x="104" y="140" class="wm-text small dark">Z</text>
+                              </svg>
+                              <ul class="remote-keys">
+                                <li><span>Stick ↑</span><kbd data-bind-label="nunchuk_up">W</kbd></li>
+                                <li><span>Stick ↓</span><kbd data-bind-label="nunchuk_down">S</kbd></li>
+                                <li><span>Stick ←</span><kbd data-bind-label="nunchuk_left">A</kbd></li>
+                                <li><span>Stick →</span><kbd data-bind-label="nunchuk_right">D</kbd></li>
+                                <li><span>C button</span><kbd data-bind-label="nunchuk_c">C</kbd></li>
+                                <li><span>Z button (back)</span><kbd data-bind-label="nunchuk_z">Shift</kbd></li>
+                                <li><span>Shake</span><kbd data-bind-label="nunchuk_shake">V</kbd></li>
+                                <li><span>Tilt ← / →</span><span><kbd data-bind-label="nunchuk_tilt_left">Q</kbd> <kbd data-bind-label="nunchuk_tilt_right">E</kbd></span></li>
+                              </ul>
+                              </div>
+                              <p class="muted remote-note">These keys control the game. Change keys in 🎮 Controls below; this picture updates too.</p>
+                            </aside>
+
+                            <aside class="control-panel" id="controlPanel" aria-label="Emulator controls">
+                            <section class="panel-block game-block">
+                            <div class="section-heading">
+                            <h2>Game</h2>
+                            <span id="gameSize">No file</span>
+                            </div>
+                            <p class="game-title" id="gameTitle">Demo scene</p>
+                            <p class="muted" id="mountNote">Demo WASM core active</p>
+                            </section>
+                            
+                            <form class="settings-panel" id="settingsForm">
+                            <div class="section-heading">
+                            <h2>Settings</h2>
+                            <span id="settingsSummary">Startup</span>
+                            </div>
+                            
+                            <div class="setting-grid">
+                            <label>
+                              <span>Core</span>
+                              <select id="settingCore">
+                              <option value="native">Native</option>
+                              <option value="upstream">Upstream</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Renderer</span>
+                              <select id="settingVideo">
+                              <option value="software">Software</option>
+                              <option value="wgpu">WebGPU hardware (experimental)</option>
+                              <option value="ogl">OpenGL GPU</option>
+                              <option value="null">Null video</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>GPU path</span>
+                              <select id="settingOglProxy">
+                              <option value="proxy">Compatible GL</option>
+                              <option value="worker">Direct worker GL</option>
+                              <option value="main">Main thread GL</option>
+                              <option value="readback">Readback debug</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Resolution</span>
+                              <select id="settingResolution">
+                              <option value="full">Full 640x480</option>
+                              <option value="0.75">75% present</option>
+                              <option value="half">Half 320x240</option>
+                              <option value="0.25">Quarter 160x120 (fastest, blurry)</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Speed</span>
+                              <select id="settingSpeed">
+                              <option value="0.5">0.5x</option>
+                              <option value="0.75">0.75x</option>
+                              <option value="1">1x</option>
+                              <option value="1.25">1.25x</option>
+                              <option value="1.5">1.5x</option>
+                              <option value="unlimited">Unlimited</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>CPU</span>
+                              <select id="settingCpu">
+                              <option value="auto">Auto</option>
+                              <option value="single">Single thread</option>
+                              <option value="dual">Dual core</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Presenter</span>
+                              <select id="settingPresenter">
+                              <option value="webgpu">WebGPU</option>
+                              <option value="webgl">WebGL</option>
+                              <option value="2d">Canvas 2D</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Frame queue</span>
+                              <select id="settingQueue">
+                              <option value="2">2 frames</option>
+                              <option value="4">4 frames</option>
+                              <option value="8">8 frames</option>
+                              <option value="12">12 frames</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Pacing</span>
+                              <select id="settingPacing">
+                              <option value="tick">Tick</option>
+                              <option value="smooth">Smooth</option>
+                              <option value="direct">Direct</option>
+                              </select>
+                            </label>
+                            <label title="Hardware WebGPU only. Evens out frame timing at full speed; adds up to this much input lag.">
+                              <span>Frame hold</span>
+                              <select id="settingPresentHold">
+                                <option value="0">Off</option>
+                                <option value="4">Up to 4 ms</option>
+                                <option value="8">Up to 8 ms</option>
+                                <option value="12">Up to 12 ms</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>Raster quality</span>
+                              <select id="settingFastSw">
+                              <option value="0">Full quality</option>
+                              <option value="1">Balanced</option>
+                              <option value="2">Fast (recommended)</option>
+                              <option value="3">Turbo (blurrier)</option>
+                              </select>
+                            </label>
+                            
+                            <label>
+                              <span>JIT tier</span>
+                              <select id="settingJitTier">
+                              <option value="guarded">Guarded</option>
+                              <option value="mixed">Mixed experimental</option>
+                              </select>
+                            </label>
+                            </div>
+                            
+                            <div class="toggle-row">
+                            <label class="switch-line">
+                              <input id="settingWasmJit" type="checkbox">
+                              <span>WASM JIT</span>
+                            </label>
+                            <label class="switch-line">
+                              <input id="settingForceJit" type="checkbox">
+                              <span>Force JIT</span>
+                            </label>
+                            <label class="switch-line tip" data-tip="Keep frame timing accurate on Windows; uses a little extra CPU">
+                              <input id="settingSteadyTimer" type="checkbox" checked>
+                              <span>Steady timer</span>
+                            </label>
+                            <label class="switch-line">
+                              <input id="settingMetrics" type="checkbox">
+                              <span>Collect Metrics</span>
+                            </label>
+                            <label class="switch-line tip" data-tip="Pick the renderer from measured per-game results">
+                              <input id="settingAutoProfile" type="checkbox" checked>
+                              <span>Auto per-game</span>
+                            </label>
+                            </div>
+                            
+                            <div class="settings-actions">
+                            <button id="settingsApplyButton" type="submit">Apply restart</button>
+                            <button id="settingsPresetButton" type="button">Fast preset</button>
+                            </div>
+                            </form>
+                            
+                            <section class="debug-panel" id="debugPanel" aria-label="Diagnostics" hidden>
+                            <section class="panel-block">
+                            <div class="section-heading">
+                            <h2>Boot</h2>
+                            <span id="bootStatus">No disc</span>
+                            </div>
+                            <div class="metric-row">
+                            <span>Apploader</span>
+                            <strong id="bootApploader">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Boot DOL</span>
+                            <strong id="bootDol">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>FST</span>
+                            <strong id="bootFst">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Image</span>
+                            <strong id="bootImage">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Entry</span>
+                            <strong id="bootEntry">-</strong>
+                            </div>
+                            <p class="muted compact" id="bootBlocker">No boot attempt</p>
+                            <div class="root-entry-list" id="rootEntryList" aria-label="Disc root entries"></div>
+                            </section>
+                            
+                            <section class="panel-block">
+                            <div class="section-heading">
+                            <h2>Runtime</h2>
+                            <span id="coreMode">Demo</span>
+                            </div>
+                            <div class="metric-row">
+                            <span>Frame</span>
+                            <strong id="frameCounter">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Present FPS</span>
+                            <strong id="fpsCounter">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Visual FPS</span>
+                            <strong id="visualFpsCounter">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>UI FPS</span>
+                            <strong id="uiFpsCounter">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Core FPS</span>
+                            <strong id="coreFpsCounter">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Game Speed</span>
+                            <strong id="gameSpeedCounter">0%</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Frame Gap</span>
+                            <strong id="presentationGapCounter">0 ms</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Latency</span>
+                            <strong id="presentationLagCounter">0f / 0 ms</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Audio</span>
+                            <strong id="audioStatus">Audio off</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Ticks</span>
+                            <strong id="coreTicks">0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>PPC PC</span>
+                            <strong id="ppcPc">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>CPU</span>
+                            <strong id="cpuCoreName">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>WASM JIT exp</span>
+                            <strong id="ppcWasmJit">0 / 0</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>WASM Helper</span>
+                            <strong id="ppcWasmHelperStats">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Frame Profile</span>
+                            <strong id="frameProfileStats">-</strong>
+                            </div>
+                            <div class="metric-row">
+                            <span>Adapter</span>
+                            <strong id="adapterStatus">Fallback</strong>
+                            </div>
+                            </section>
+                            
+                            <section class="panel-block">
+                            <div class="section-heading">
+                            <h2>Input</h2>
+                            <span id="inputSource">Keyboard</span>
+                            </div>
+                            <div class="control-grid" id="controlGrid"></div>
+                            </section>
+                            
+                            <section class="panel-block">
+                            <div class="section-heading">
+                            <h2>Core Slot</h2>
+                            <span>cores/dolphin</span>
+                            </div>
+                            <p class="muted compact">Emscripten Dolphin bundles load from <code>cores/dolphin</code>.</p>
+                            </section>
+                            </section>
+                            </aside>
+                            </main>
+                            </div>
+                            
+                            
+<div class="ww-wrap">
+<section class="panel" aria-label="Save states" style="margin:14px 0">
+<h2 style="margin:4px 0">💾 Save states</h2>
+<p class="muted" style="font-size:14px;margin:4px 0 10px">Pick a slot ⭐, then <b>💾 Save</b> / <b>▶ Load</b> — or press <b>F2</b> to save and <b>F4</b> to load the ⭐ slot. Saves stay in this browser for this game. ⬇ downloads a .sav file, ⬆ imports one.</p>
+<div id="saveSlots" class="save-slots"></div>
+<p style="font-size:15px;margin:12px 0 0">🎮 <b>In-game saves</b> (the game's own save files) save automatically in this browser.
+<button id="exportNandBtn" type="button">⬇ Export in-game saves</button>
+<button id="importNandBtn" type="button">⬆ Import in-game saves</button>
+<input id="importNandInput" type="file" accept=".webwii-saves,application/json" hidden></p>
+<p style="font-size:15px;margin:12px 0 0"><button id="clearAllDataBtn" type="button" style="background:#b91c1c;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:16px;cursor:pointer">🗑 Clear all data</button> <span class="muted" style="font-size:13px">Deletes save states, in-game saves, settings, keybinds and caches for this site, then reloads. Export saves first if you want to keep them!</span></p>
+</section>
+</div>
+<style>
+.save-slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.save-slot{border:2px solid rgba(127,127,127,.35);border-radius:12px;padding:8px;text-align:center}
+.save-slot.selected{border-color:#3b82f6}
+.slot-main{display:block;width:100%;background:none;border:none;color:inherit;cursor:pointer;padding:0}
+.slot-main img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:#000}
+.slot-empty{display:flex;align-items:center;justify-content:center;aspect-ratio:4/3;border-radius:8px;background:rgba(127,127,127,.15);font-size:28px}
+.slot-label{display:block;font-weight:700;margin-top:6px}
+.slot-meta{display:block;font-size:12px;opacity:.75;min-height:15px}
+.slot-btns{display:flex;gap:4px;justify-content:center;margin-top:6px;flex-wrap:wrap}
+.slot-btns button{font-size:14px;padding:6px 8px;cursor:pointer}
+</style>
+<div class="ww-wrap">
+<section class="panel log-panel" aria-label="Game log">
+<div class="log-head">
+<h2>📜 What's happening (log)</h2>
+<span id="logState" class="muted">not started yet</span>
+<button id="copyLogBtn" type="button" class="primary" style="font-size:17px;padding:12px 22px">📋 Copy log</button>
+<button id="clearLogBtn" type="button">Clear</button>
+</div>
+<div id="crashBanner" class="crash-banner" role="alert" hidden></div>
+<pre id="logView" aria-live="polite"></pre>
+<p class="muted" style="font-size:13px;margin:8px 0 0">If the game freezes or crashes, tap <b>📋 Copy log</b> and paste it in chat — it shows exactly where it stopped.</p>
+</section>
+</div>
+<div class="ww-wrap">
+<section class="panel" style="margin:14px 0">
+<details>
+<summary style="font-size:17px">🎮 Controls — keyboard, gamepad &amp; VEX V5 (click to open)</summary>
+<p style="font-size:16px"><label><input type="checkbox" id="fpsToggle" checked> Show FPS counter beside the game</label></p>
+<p style="font-size:16px"><label><input type="checkbox" id="smoothPacingToggle" checked> Smooth pacing (even frame timing, less choppy)</label></p>
+<p style="font-size:16px"><label><input type="checkbox" id="smoothMotionToggle" checked> ✨ Smooth motion (blend frames so it doesn't look like a GIF repeating)</label></p>
+<p style="font-size:16px"><label>🖼 Picture quality
+<select id="pictureQualitySelect" style="font-size:16px">
+<option value="sharp">Sharp HD (upscaled + sharpened)</option>
+<option value="smooth">Smooth HD (upscaled, soft)</option>
+<option value="pixel">Pixel (original size, blocky)</option>
+</select></label> <span class="muted" style="font-size:13px">Game renders fast/low, picture is upscaled separately — changing reloads.</span></p>
+<p style="font-size:16px"><label>📐 Resolution
+<select id="resModeSelect" style="font-size:16px">
+<option value="max">Max (full resolution always)</option>
+<option value="auto" selected>Auto (max when it can, drops to stay smooth)</option>
+<option value="balanced">Balanced</option>
+<option value="fast">Fast (low resolution, most FPS)</option>
+</select></label>
+<label>Target FPS <select id="resTargetSelect" style="font-size:16px">
+<option value="20">20</option><option value="30" selected>30</option><option value="45">45</option><option value="60">60</option>
+</select></label>
+<span class="muted" style="font-size:13px">Resolution and FPS are separate: Auto starts at max and only lowers resolution if FPS drops. Applies live, no reload.</span></p>
+<p style="font-size:16px"><label>🔬 Graphics diagnostic <select id="diagModeSelect" style="font-size:16px"></select></label> <span class="muted" style="font-size:13px">or press 🔬 Auto-diagnose up top — it cycles every mode, 2.5s each. If the 3D appears, note the yellow label!</span></p>
+<p style="font-size:16px"><label>🎮 Wii Remote orientation <select id="orientationSelect" style="font-size:16px"><option value="vertical" selected>Vertical (point at screen)</option><option value="horizontal">Horizontal (sideways, like Mario Kart)</option></select></label> <span class="muted" id="orientationNote" style="font-size:13px"></span></p>
+<p style="font-size:16px"><label>🖱 Pointer sensitivity <input id="pointerSens" type="range" min="0.2" max="3" step="0.1" value="1"> <span id="pointerSensVal">1.0x</span></label></p>
+<p style="font-size:16px"><label>🖱 Pointer mode <select id="pointerModeSelect" style="font-size:16px"><option value="locked" selected>Locked + centered (click game, Esc unlocks)</option><option value="absolute">Absolute (cursor follows mouse position)</option></select></label></p>
+<h3>Controller (VEX V5 or any gamepad)</h3>
+<div id="padStatus">No controller yet — plug in / pair the VEX V5 controller and press any button.</div>
+<div id="padLive"></div>
+<p class="muted" style="font-size:13.5px">Click a Wii Remote control, then press the controller button / push the stick you want for it. Saved automatically — do it once. This controls the Wii Remote in the game.</p>
+<div id="padMapList" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+<div class="bar" style="justify-content:flex-start">
+<button id="padResetVex" type="button">Reset to VEX V5 guess</button>
+<button id="padResetStandard" type="button">Reset to standard gamepad</button>
+<label class="muted">Stick deadzone <input id="padDeadzone" type="range" min="0" max="0.5" step="0.01" value="0.18"> <span id="padDeadzoneVal">0.18</span></label>
+</div>
+<p class="muted" style="font-size:13.5px">🖱 <b>Wii Remote:</b> <span id="wiimoteLive">move mouse over screen; X=A, Z=B, 1/2, +/-</span> — this controls the game.</p>
+
+<h3>Keyboard keys</h3>
+<p class="muted" style="font-size:13.5px">Click a key, then press the new one (Esc cancels). Saved automatically.</p>
+<div class="keys" id="keys"></div>
+<div class="bar" style="justify-content:flex-start"><button id="resetKeys">Reset keys</button></div>
+</details>
+</section>
+</div>
+<footer class="ww">Core: <b>wasm-dolphin</b> (Dolphin in WebAssembly, GPLv2+, prebuilt — see <a href="./SOURCE.txt">SOURCE.txt</a>, <a href="./CREDITS.md">CREDITS</a>, <a href="./LICENSE">LICENSE</a>). Not affiliated with Nintendo.</footer>
+<script src="./js/disc.js"></script>
+<script src="./js/app.js"></script>
+<script type="module" src="./src/controller-panel.js"></script>
+<script type="module" src="./src/bootstrap.js"></script>
+<script>
+document.getElementById('bigFullscreen').onclick=()=>document.getElementById('fullscreenButton')?.click();
+</script>
+</body>
+</html>

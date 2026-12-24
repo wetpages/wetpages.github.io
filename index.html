@@ -33,6 +33,8 @@
   const EMULATORS = [
     { name: 'Nintendo 3DS', path: './3ds/', icon: '🟥',
       desc: 'Web3DS — .cci / .3ds / homebrew .3dsx, dual screens, save states.' },
+    { name: 'Nintendo Wii', path: './wii/', icon: '⬜',
+      desc: 'WebWii — .iso / .wbfs / .rvz, Wii Remote + Nunchuk, save states.' },
   ];
   document.getElementById('grid').innerHTML = EMULATORS.map((e) =>
     `<a class="card" href="${e.path}"><div class="icon">${e.icon}</div><h2>${e.name}</h2><p>${e.desc}</p></a>`

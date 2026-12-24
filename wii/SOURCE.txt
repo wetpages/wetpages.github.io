@@ -1,0 +1,13 @@
+Shubin123/dolphin_web commit: 0d907812a197904423f89cc5d9449ac315f6c341
+Source: https://github.com/Shubin123/dolphin_web (GPL-2.0-or-later, LICENSE)
+Core: cores/dolphin/dolphin-core-upstream.wasm (13,240,224 B, prebuilt,
+sha256 1c22fd3317d6b46b0bfe42e7c721f067ea53bd15d000e55cf7a3bf3c0aaed795)
+Build info: cores/dolphin/dolphin-core-upstream.build.json
+Provenance: provenance-shubin/ (copied from upstream web/provenance/)
+Host runtime src/*.js copied from upstream web/src/ except their
+app.js/menu/library/LAN/mobile UI; WebWii menu/UI kept (index.html,
+src/app.js, controller/diagram/log/save-slot files) with shims in
+src/core-host.js. Previous WebWii-rebuilt core backed up in
+cores/dolphin/backup-pre-shubin/ (excluded from zip).
+Corresponding source: upstream repos above; Dolphin backend source is
+Shubin123/dolphin_emscripten per upstream README.
