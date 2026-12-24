@@ -5,7 +5,7 @@
 // Cache name carries the build version: a new build installs a fresh cache
 // and activation deletes the old one. COOP/COEP headers are added to every
 // same-origin response so threaded WASM gets SharedArrayBuffer.
-const CACHE = 'wetpages-home-offline1';
+const CACHE = 'wetpages-home-offline2';
 const PREFIX = 'wetpages-home-';
 const PRECACHE = [
  "index.html",
@@ -151,7 +151,7 @@ function withCoi(res) {
   for (const [k, v] of Object.entries(COI_HEADERS)) headers.set(k, v);
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 }
-const CACHE_FOR = (path) => path.startsWith('3ds/') ? 'wetpages-3ds-v46-offline1'
+const CACHE_FOR = (path) => path.startsWith('3ds/') ? 'wetpages-3ds-v47-offline1'
   : path.startsWith('wii/') ? 'wetpages-wii-gpu57-offline1' : CACHE;
 async function precache() {
   let done = 0;

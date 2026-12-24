@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=46';
-import { HybridStateStore } from './state-store.js?v=46';
-import { parseGlslFixes } from './glsl-fix.js?v=46';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=47';
+import { HybridStateStore } from './state-store.js?v=47';
+import { parseGlslFixes } from './glsl-fix.js?v=47';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '46'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '47'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -415,7 +415,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=46');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=47');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -534,7 +534,11 @@ async function boot(file) {
   log('[ladder] boot rung ' + bootRung + '/' + LADDER_MAX + ': ' + ladderLabel(bootRung));
   markStage('preflight-ok');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=46', import.meta.url), { type: 'module' });
+  // v47: worker URL cache-busts per rung so a stale SW/HTTP cache entry
+  // for the worker script itself cannot poison every retry identically.
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=47&rung=' + bootRung, import.meta.url), { type: 'module' });
+  let resolveHello;
+  const helloPromise = new Promise((r) => { resolveHello = r; });
   worker.onerror = (e) => handleWorkerCrash({
     name: e.error?.name, message: e.message || e.error?.message,
     stack: e.error?.stack, filename: e.filename, lineno: e.lineno, colno: e.colno });
@@ -542,7 +546,7 @@ async function boot(file) {
     message: 'a worker message could not be deserialized (messageerror)' });
   worker.onmessage = ({ data }) => {
     switch (data.type) {
-      case 'hello': checkVersion(data.version); break;
+      case 'hello': checkVersion(data.version); resolveHello(true); break;
       case 'stage': markStage(data.stage); break;
       case 'gpu-context-failed':
         checkVersion(data.version);
@@ -798,6 +802,23 @@ async function boot(file) {
       ' disk_cache=' + coreOptions.citra_use_disk_shader_cache);
   crashRestartLowMemory = false;
   navigator.storage?.persist?.().catch(() => {});
+  // v47: do not transfer the canvas / post boot until the worker script
+  // has actually evaluated and said hello. v46 posted into a worker that
+  // died loading its top-level imports; the transfer was lost and every
+  // rung repeated the same messageless death. If hello never comes, the
+  // crash handler (or this timeout) drives the ladder instead.
+  markStage('waiting-worker-hello');
+  const helloOk = await Promise.race([
+    helloPromise,
+    new Promise((r) => setTimeout(() => r(false), 20000)),
+  ]);
+  if (!helloOk) {
+    markStage('worker-hello-timeout');
+    if (!workerCrashShown) handleWorkerCrash({ message: 'worker script did not load within 20 s (hello never arrived)' });
+    return;
+  }
+  if (workerCrashShown) return; // died after hello; ladder already retrying
+  markStage('worker-hello-ok');
   if (offscreen) {
     // managedCache:true = core reads the picked file lazily; no giant ROM copy in browser storage.
     markStage('boot-posted-gpu');

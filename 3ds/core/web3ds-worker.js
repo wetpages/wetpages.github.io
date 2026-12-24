@@ -6,11 +6,28 @@
 // Hosts the Emscripten module in a dedicated worker so the user's game file can be mounted with
 // WORKERFS: the core reads it lazily (FileReaderSync on slices), nothing is copied into memory or
 // uploaded anywhere. Saves live in IDBFS (IndexedDB) and are flushed periodically.
-import createGaemboy3DS from './gaemboy3ds.js?v=46';
-import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=46';
+// v47 bootstrap: NO static import of the 1.5 MB core glue. v46 died
+// messageless at stage boot-posted-gpu on every ladder rung — the worker
+// never even said hello, so it died evaluating top-level imports (or the
+// script fetch) before onmessage existed, and no rung config could help.
+// Now the script posts hello immediately, and the heavy modules load via
+// dynamic import inside boot, where a failure posts a real error message.
+const ASSET_VERSION = '47';
+self.postMessage({ type: 'hello', version: ASSET_VERSION });
+self.postMessage({ type: 'stage', version: ASSET_VERSION, stage: 'worker-script-loaded' });
+let createGaemboy3DS = null;
+let createSaveArchive = null;
+let parseSaveArchive = null;
+async function loadCoreModules() {
+  if (createGaemboy3DS) return;
+  const core = await import('./gaemboy3ds.js?v=47');
+  createGaemboy3DS = core.default;
+  const arch = await import('./gaemboy3ds-archive.js?v=47');
+  createSaveArchive = arch.createSaveArchive;
+  parseSaveArchive = arch.parseSaveArchive;
+}
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=46';
-const ASSET_VERSION = '46';
+  from '../js/glsl-fix.js?v=47';
 // v46 stage markers: posted to the page BEFORE each risky boot step, so a
 // messageless worker death still leaves the last stage in the page log.
 function markStage(stage) {
@@ -1779,7 +1796,7 @@ self.onmessage = async ({ data }) => {
     return;
   }
   if (data.type !== 'boot' || mod) return;
-  post('hello', { version: ASSET_VERSION });
+  markStage('worker-boot-received');
   if (Array.isArray(data.glslFixes)) shaderDiag.fixes = data.glslFixes;
   shaderDiag.dump = !!data.shaderDump;
   presentDiag.mode = typeof data.present === 'string' ? data.present : '';
@@ -1794,8 +1811,10 @@ self.onmessage = async ({ data }) => {
     ? data.initialMemoryMB : lowMemory ? 512 : 1024;
   if (initialMemoryMB <= 512) romCacheBlocks = 16;
   logLine(`[web3ds] boot received: ${romName} lowMemory=${lowMemory} INITIAL_MEMORY=${initialMemoryMB} MB rung=${data.rung ?? 0} romCacheBlocks=${romCacheBlocks}`);
-  markStage('worker-boot-received');
   try {
+    markStage('importing-core');
+    await loadCoreModules();
+    markStage('core-imported');
     markStage('fingerprint');
     gameKey = await fingerprint(file);
     markStage('fingerprint-done');

@@ -5,7 +5,7 @@
 // Cache name carries the build version: a new build installs a fresh cache
 // and activation deletes the old one. COOP/COEP headers are added to every
 // same-origin response so threaded WASM gets SharedArrayBuffer.
-const CACHE = 'wetpages-3ds-v46-offline1';
+const CACHE = 'wetpages-3ds-v47-offline1';
 const PREFIX = 'wetpages-3ds-';
 const PRECACHE = [
  "CREDITS.md",
