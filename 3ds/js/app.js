@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=47';
-import { HybridStateStore } from './state-store.js?v=47';
-import { parseGlslFixes } from './glsl-fix.js?v=47';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=48';
+import { HybridStateStore } from './state-store.js?v=48';
+import { parseGlslFixes } from './glsl-fix.js?v=48';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '47'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '48'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -210,18 +210,17 @@ let shaderErrorShown = false;
 let autoRestartUsed = false;
 let workerCrashShown = false;
 let restartInProgress = false; // v45: never run two restarts at once
-let crashRestartLowMemory = false; // v45: next boot after a crash uses 512 MB
-// v46 auto-retry ladder: v45 still died messageless on a fresh GPU Mario
-// Party boot (pre-flight ok, then worker gone). A boot crash (before the
-// core is stable 30 s) now retries automatically, one rung safer each
-// time, instead of stopping at the crash bar:
-//   rung 1: INITIAL_MEMORY 512 -> 384 MB
-//   rung 2: + opaque canvas OFF (rules out the v42 alpha:false change)
-//   rung 3: + shader JIT OFF
-//   rung 4: + disk shader cache OFF
-// Explicit URL params (?memory=, ?opaque=, ?shaderjit=, ?diskcache=)
-// still win over the ladder. Stable 30 s resets to rung 0.
-const LADDER_MAX = 4;
+let crashRestartLowMemory = false; // crash restart: smaller ROM cache only; core memory stays 1 GB (v48)
+// v48 auto-retry ladder. The core wasm declares a 16384-page (1 GB)
+// initial memory, so INITIAL_MEMORY below 1024 MB is a LinkError, not a
+// smaller reservation (v45-v47's 512/384 MB boots could never link).
+// Ladder now only flips graphics suspects, memory always 1024 MB:
+//   rung 1: opaque canvas OFF (rules out the v42 alpha:false change)
+//   rung 2: + shader JIT OFF
+//   rung 3: + disk shader cache OFF
+// Explicit URL params (?opaque=, ?shaderjit=, ?diskcache=) win.
+// Stable 30 s resets to rung 0.
+const LADDER_MAX = 3;
 let bootRung = 0;
 let bootStable = false;
 let lastBootStage = 'none';
@@ -230,9 +229,8 @@ function markStage(stage) {
   log('[stage] ' + stage + ' (rung ' + bootRung + '/' + LADDER_MAX + ')');
 }
 function ladderLabel(rung) {
-  return ['normal (512 MB, opaque on, shaderjit on, diskcache on)',
-    'memory 384 MB', '+ opaque off', '+ shaderjit off',
-    '+ diskcache off'][rung] || ('rung ' + rung);
+  return ['normal (1024 MB, opaque on, shaderjit on, diskcache on)',
+    'opaque off', '+ shaderjit off', '+ diskcache off'][rung] || ('rung ' + rung);
 }
 function describeCrash(data = {}) {
   const reason = String(data.reason || '').trim() ||
@@ -254,7 +252,7 @@ function handleWorkerCrash(data = {}) {
   failRequests('Worker crashed: ' + reason);
   // v46 ladder: boot crash on GPU before stable -> next rung automatically
   // (no checkbox needed; this is the messageless-boot fix). Crashes after
-  // 30 s stable, in software mode, or past rung 4 fall through to the bar.
+  // 30 s stable, in software mode, or past rung 3 fall through to the bar.
   if (!useSw && !bootStable && currentFile && bootRung < LADDER_MAX) {
     bootRung++;
     status('Worker stopped at stage "' + lastBootStage + '" — auto-retry rung ' +
@@ -415,7 +413,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=47');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=48');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -536,7 +534,7 @@ async function boot(file) {
   const t0 = performance.now();
   // v47: worker URL cache-busts per rung so a stale SW/HTTP cache entry
   // for the worker script itself cannot poison every retry identically.
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=47&rung=' + bootRung, import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=48&rung=' + bootRung, import.meta.url), { type: 'module' });
   let resolveHello;
   const helloPromise = new Promise((r) => { resolveHello = r; });
   worker.onerror = (e) => handleWorkerCrash({
@@ -739,9 +737,9 @@ async function boot(file) {
     citra_enable_motion: 'enabled',
     citra_motion_sensitivity: '100',
   };
-  // v46 ladder rungs 3/4 (explicit URL params win).
-  if (bootRung >= 3 && !urlParams.has('shaderjit')) coreOptions.citra_use_shader_jit = 'disabled';
-  if (bootRung >= 4 && !urlParams.has('diskcache')) coreOptions.citra_use_disk_shader_cache = 'disabled';
+  // v48 ladder rungs 2/3 (explicit URL params win).
+  if (bootRung >= 2 && !urlParams.has('shaderjit')) coreOptions.citra_use_shader_jit = 'disabled';
+  if (bootRung >= 3 && !urlParams.has('diskcache')) coreOptions.citra_use_disk_shader_cache = 'disabled';
   if (useSw) {
     // v44 software-renderer low-memory profile. Mario Party Island Tour
     // died at boot in SW mode with a messageless worker stop (wasm trap /
@@ -784,19 +782,13 @@ async function boot(file) {
       catch (err2) { log('[video] OffscreenCanvas unavailable, software renderer: ' + err2.message); }
     }
   }
-  if (crashRestartLowMemory && !useSw) log('[web3ds] crash-restart low-memory boot: INITIAL_MEMORY=512 MB, ROM cache 16 MB (old core may still be freeing)');
-  // v45: EVERY boot defaults to the 512 MB reservation (growable), not
-  // just software/crash-restart. Fresh GPU Mario Party boots also died
-  // messageless after pre-flight (v42-v44 changed nothing on the fresh
-  // GPU path except opaque canvas + crash capture, so the 1 GB commit
-  // under memory pressure is the suspect). ?memory=1024 restores 1 GB.
-  const bootLowMemory = urlParams.get('memory') !== '1024';
-  // v46 rung 1: 384 MB initial reservation (growable). ?memory=<MB> wins.
-  const memParam = parseInt(urlParams.get('memory'), 10);
-  const initialMemoryMB = (memParam >= 256 && memParam <= 1024) ? memParam
-    : bootRung >= 1 ? 384 : 512;
-  // v46 rung 2: opaque canvas off. ?opaque= wins.
-  const bootOpaque = urlParams.has('opaque') ? urlParams.get('opaque') !== '0' : bootRung < 2;
+  if (crashRestartLowMemory && !useSw) log('[web3ds] crash-restart boot: INITIAL_MEMORY=1024 MB (core minimum), ROM cache 16 MB (old core may still be freeing)');
+  // v48: core wasm initial memory is 16384 pages = 1 GB; anything less
+  // fails to link. ?memory= is ignored below 1024.
+  const bootLowMemory = false;
+  const initialMemoryMB = 1024;
+  // v48 rung 1: opaque canvas off. ?opaque= wins.
+  const bootOpaque = urlParams.has('opaque') ? urlParams.get('opaque') !== '0' : bootRung < 1;
   log('[ladder] rung ' + bootRung + ' config: INITIAL_MEMORY=' + initialMemoryMB +
       ' MB opaque=' + bootOpaque + ' shader_jit=' + coreOptions.citra_use_shader_jit +
       ' disk_cache=' + coreOptions.citra_use_disk_shader_cache);

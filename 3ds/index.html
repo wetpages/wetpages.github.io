@@ -15,7 +15,7 @@
     if (crossOriginIsolated) { // worked: reset the reload guard for next time
       try { sessionStorage.removeItem(KEY); } catch (e) {}
       if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        navigator.serviceWorker.register('./coi-sw.js?v=47-offline1').catch(() => {});
+        navigator.serviceWorker.register('./coi-sw.js?v=48-offline1').catch(() => {});
         if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
       }
       return;
@@ -46,7 +46,7 @@
     // worker actually controls this page, then reload so the navigation
     // itself goes through the worker and gets COOP/COEP headers.
     navigator.serviceWorker.addEventListener('controllerchange', reload);
-    navigator.serviceWorker.register('./coi-sw.js?v=47-offline1').then((reg) => {
+    navigator.serviceWorker.register('./coi-sw.js?v=48-offline1').then((reg) => {
       // Worker already active (return visit / stale worker) but this page
       // still is not isolated: a guarded reload puts us under its control.
       if (reg.active) reload();
@@ -135,7 +135,7 @@
   <span class="badge">Phase 3 · shadow-fixed Azahar core (WebAssembly)</span>
   <span class="badge">Two screens: <b>top 400×240 + bottom 320×240 touch</b></span>
   <span class="badge" id="fpsBadge">FPS —</span>
-  <span class="badge" id="buildBadge">build v47</span>
+  <span class="badge" id="buildBadge">build v48</span>
   <span class="badge" id="coreBadge">Core: not started</span>
 </header>
 
@@ -260,6 +260,6 @@
   Not affiliated with Nintendo. Only load decrypted dumps of cartridges you own, or homebrew.
 </footer>
 
-<script type="module" src="./js/app.js?v=47"></script>
+<script type="module" src="./js/app.js?v=48"></script>
 </body>
 </html>

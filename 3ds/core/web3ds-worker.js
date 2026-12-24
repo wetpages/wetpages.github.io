@@ -12,7 +12,7 @@
 // script fetch) before onmessage existed, and no rung config could help.
 // Now the script posts hello immediately, and the heavy modules load via
 // dynamic import inside boot, where a failure posts a real error message.
-const ASSET_VERSION = '47';
+const ASSET_VERSION = '48';
 self.postMessage({ type: 'hello', version: ASSET_VERSION });
 self.postMessage({ type: 'stage', version: ASSET_VERSION, stage: 'worker-script-loaded' });
 let createGaemboy3DS = null;
@@ -20,14 +20,14 @@ let createSaveArchive = null;
 let parseSaveArchive = null;
 async function loadCoreModules() {
   if (createGaemboy3DS) return;
-  const core = await import('./gaemboy3ds.js?v=47');
+  const core = await import('./gaemboy3ds.js?v=48');
   createGaemboy3DS = core.default;
-  const arch = await import('./gaemboy3ds-archive.js?v=47');
+  const arch = await import('./gaemboy3ds-archive.js?v=48');
   createSaveArchive = arch.createSaveArchive;
   parseSaveArchive = arch.parseSaveArchive;
 }
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=47';
+  from '../js/glsl-fix.js?v=48';
 // v46 stage markers: posted to the page BEFORE each risky boot step, so a
 // messageless worker death still leaves the last stage in the page log.
 function markStage(stage) {
@@ -1735,17 +1735,16 @@ async function createWithMemoryRetry(options) {
         (options.INITIAL_MEMORY ? ` (INITIAL_MEMORY=${Math.round(options.INITIAL_MEMORY / 1048576)} MB)` : ''));
       return m;
     } catch (err) {
-      const isMemory = err instanceof RangeError || /\bMemory\b|out of memory/i.test(String(err?.stack || err));
+      const isMemory = err instanceof RangeError || /\bMemory\b|out of memory|memory import has/i.test(String(err?.stack || err));
       if (!isMemory) throw err;
       if (attempt >= MEMORY_RETRY_MS.length) {
         throw new Error('The browser would not allocate the core memory. Close other tabs, ' +
           'reload this tab to free the old core, then load the game again.');
       }
-      // v44: shrink the initial reservation on each retry (memory is
-      // growable to 4 GB, so a smaller start still works, it just grows
-      // on demand) instead of re-asking for the same 1 GB and dying.
-      const cur = options.INITIAL_MEMORY || 1073741824;
-      options.INITIAL_MEMORY = Math.max(384 * 1048576, Math.floor(cur / 2));
+      // v48: never shrink below 1 GB — the wasm declares 16384 initial
+      // pages, so a smaller import is a LinkError every time. Retry the
+      // same 1 GB after a wait (old core may still be freeing).
+      options.INITIAL_MEMORY = Math.max(1073741824, options.INITIAL_MEMORY || 1073741824);
       logLine(`[web3ds] memory allocation failed; retrying in ${MEMORY_RETRY_MS[attempt]} ms ` +
         `with INITIAL_MEMORY=${Math.round(options.INITIAL_MEMORY / 1048576)} MB`);
       flushLogs();
@@ -1807,9 +1806,9 @@ self.onmessage = async ({ data }) => {
   const file = data.file;
   const romName = file.name.replace(/[^\w.\- ]/g, '_');
   const lowMemory = !!data.lowMemory;
-  const initialMemoryMB = (data.initialMemoryMB >= 256 && data.initialMemoryMB <= 1024)
-    ? data.initialMemoryMB : lowMemory ? 512 : 1024;
-  if (initialMemoryMB <= 512) romCacheBlocks = 16;
+  // v48: 1024 MB floor (16384-page declared initial memory).
+  const initialMemoryMB = Math.max(1024, data.initialMemoryMB || 1024);
+  if (lowMemory) romCacheBlocks = 16;
   logLine(`[web3ds] boot received: ${romName} lowMemory=${lowMemory} INITIAL_MEMORY=${initialMemoryMB} MB rung=${data.rung ?? 0} romCacheBlocks=${romCacheBlocks}`);
   try {
     markStage('importing-core');
@@ -1823,10 +1822,7 @@ self.onmessage = async ({ data }) => {
     } catch (err) {
       logLine(`[gaemboy] copia locale della ROM non disponibile: ${err?.name || ''} ${err?.message || err}`);
     }
-    // v44: software renderer starts with a 512 MB reservation instead of
-    // 1 GB (growable on demand). Halves the boot-time commit that was
-    // OOM-trapping Mario Party in SW mode, especially right after a
-    // renderer switch when the old worker's memory may not be freed yet.
+    // v48: INITIAL_MEMORY is always >=1024 MB (wasm declared initial).
     logLine(`[web3ds] creating core (INITIAL_MEMORY=${initialMemoryMB} MB, growable)…`);
     markStage('creating-core');
     mod = await createWithMemoryRetry({
