@@ -668,12 +668,18 @@ export class EmulatorHost {
 
   setPressedButtons(pressedButtons) {
     this.buttonMask = buttonMaskFromPressed(pressedButtons);
-    this.adapter.setInputMask(this.buttonMask);
+    this._baseInputState = { ...(this._baseInputState || {}), mask: this.buttonMask };
+    this._sendWebWiiInput();
   }
 
+  // gpu58: keyboard/gamepad/touch state is MERGED with Wii Remote pointer
+  // state in _sendWebWiiInput instead of sent straight to the adapter.
+  // Before, syncInput() overwrote cStick with center (128,128) and wiped
+  // click-A, racing the 16ms remote send — pointer controls looked dead.
   setInputState(inputState) {
     this.buttonMask = inputState?.mask >>> 0;
-    this.adapter.setInputState?.(inputState);
+    this._baseInputState = { ...(inputState || {}), mask: this.buttonMask };
+    this._sendWebWiiInput();
   }
 
   // gpu50 WebWii menu shims over the Shubin123/dolphin_web host: our UI
@@ -732,16 +738,21 @@ export class EmulatorHost {
     if (nc.buttons & 2) mask |= 1 << 6;  // Nunchuk Z -> R
     if (Math.abs(nc.accelX || 0) > 2000) mask |= 1 << 22; // NUNCHUK_SHAKE
     const clamp255 = v => Math.max(0, Math.min(255, Math.round(v)));
+    const base = this._baseInputState || {};
+    const ncStickActive = Math.abs(nc.stickX || 0) > 0 || Math.abs(nc.stickY || 0) > 0;
     this.adapter.setInputState?.({
       mask,
-      stickX: clamp255(128 + (nc.stickX || 0) / 1000 * 127),
+      stickX: ncStickActive ? clamp255(128 + (nc.stickX || 0) / 1000 * 127) : clamp255(base.stickX ?? 128),
       // gpu57: Nunchuk Y was reversed (W moved down). Core stick byte:
       // up = high (input.js axisToPadByte inverts pad Y), and nc.stickY
       // is +1 for Stick Up, so add, don't subtract. X was already right.
-      stickY: clamp255(128 + (nc.stickY || 0) / 1000 * 127),
-      cStickX: wm.pointerX >= 0 ? clamp255(wm.pointerX / 1023 * 255) : 128,
-      cStickY: wm.pointerY >= 0 ? clamp255(255 - wm.pointerY / 767 * 255) : 128,
-      triggerLeft: 0, triggerRight: 0, analogA: 0, analogB: 0,
+      stickY: ncStickActive ? clamp255(128 + (nc.stickY || 0) / 1000 * 127) : clamp255(base.stickY ?? 128),
+      // Pointer (mouse) wins cStick when visible; else keyboard/gamepad cStick.
+      cStickX: wm.pointerX >= 0 ? clamp255(wm.pointerX / 1023 * 255) : clamp255(base.cStickX ?? 128),
+      cStickY: wm.pointerY >= 0 ? clamp255(255 - wm.pointerY / 767 * 255) : clamp255(base.cStickY ?? 128),
+      triggerLeft: base.triggerLeft || 0, triggerRight: base.triggerRight || 0,
+      analogA: (mask & 1) ? 255 : (base.analogA || 0),
+      analogB: (mask & 2) ? 255 : (base.analogB || 0),
       inputGeneration: (this._wmGen = ((this._wmGen || 0) + 1) >>> 0) || 1
     });
   }

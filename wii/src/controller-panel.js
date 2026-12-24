@@ -208,14 +208,19 @@ if (sensEl) { sensEl.value = pointerSens; if (sensVal) sensVal.textContent = poi
   sensEl.addEventListener("input", () => { pointerSens = Math.min(3,Math.max(0.2,Number(sensEl.value)||1));
     if (sensVal) sensVal.textContent = pointerSens.toFixed(1)+"x";
     try { localStorage.setItem("webwii:v1:pointer-sens", String(pointerSens)); } catch {} }); }
-const screenEl = document.getElementById("screen");
+// gpu58: resolve the canvas dynamically and listen on the viewport/document.
+// The host can REPLACE the canvas node (OffscreenCanvas fallback), which
+// orphaned listeners bound to the old element — pointer/click/lock all dead.
+// Also: if pointer-lock is unavailable/fails, absolute mouse mapping still
+// drives the pointer (no click-to-lock gate), and click no longer recenters.
+const screenEl = () => document.getElementById("screen");
+const viewportEl = () => document.querySelector(".screen-viewport");
 const promptEl = $("pointerLockPrompt");
 const modeEl = $("pointerModeSelect");
-const isLocked = () => document.pointerLockElement === screenEl;
+const isLocked = () => !!screenEl() && document.pointerLockElement === screenEl();
 function updatePrompt() {
   if (promptEl) promptEl.hidden = !(pointerMode === "locked" && !isLocked() && window.__webwiiGameStarted);
 }
-// Recenter mouse state + Wii pointer; called by app.js on game start.
 window.__webwiiCenterPointer = () => {
   window.__webwiiGameStarted = true;
   mouse = { ...CENTER_POINTER };
@@ -230,40 +235,49 @@ if (modeEl) {
     mouse = { ...CENTER_POINTER }; updatePrompt();
   });
 }
-screenEl?.addEventListener("click", () => {
-  if (pointerMode !== "locked" || isLocked()) return;
-  mouse = { ...CENTER_POINTER }; // calibrate from center
-  screenEl.requestPointerLock?.()?.catch?.(() => {});
-});
-// Mouse click is a second A bind by default (two binds for A: X + click).
-// Held while the left button is down; respects remapping wiimote_a_click
-// to a keyboard key instead (then click no longer presses A).
 function clickIsA() {
   try { const saved = JSON.parse(localStorage.getItem("webwii:v1:keybinds") || "{}");
     return !saved.wiimote_a_click || saved.wiimote_a_click === "MouseLeft"; } catch { return true; }
 }
-screenEl?.addEventListener("pointerdown", e => {
+function inViewport(e) {
+  const v = viewportEl();
+  return !!v && (e.target === v || v.contains(e.target));
+}
+function absoluteMap(e) {
+  const el = screenEl(); if (!el) return;
+  const mp = mapPointer(e.clientX, e.clientY, el.getBoundingClientRect());
+  mouse = mp ? { x: Math.min(1,Math.max(0,0.5+(mp.x-0.5)*pointerSens)), y: Math.min(1,Math.max(0,0.5+(mp.y-0.5)*pointerSens)) } : mouse;
+}
+document.addEventListener("pointerdown", e => {
+  if (!inViewport(e)) return;
   if (e.button === 0 && clickIsA()) mousePressed.add("A");
+  absoluteMap(e); // pointer lands where clicked, even before lock
+  if (pointerMode === "locked" && !isLocked()) {
+    const el = screenEl();
+    try {
+      const r = el?.requestPointerLock?.({ unadjustedMovement: true }) ?? el?.requestPointerLock?.();
+      r?.catch?.(() => { try { el.requestPointerLock()?.catch?.(() =>
+        window.__webwiiLog?.add("info", "[pointer] pointer-lock failed — absolute mouse pointer active")); } catch {} });
+    } catch { window.__webwiiLog?.add("info", "[pointer] pointer-lock unavailable — absolute mouse pointer active"); }
+  }
 });
 addEventListener("pointerup", e => { if (e.button === 0) mousePressed.delete("A"); });
 addEventListener("pointercancel", () => mousePressed.delete("A"));
 document.addEventListener("pointerlockchange", () => {
-  if (isLocked()) { mouse = { ...CENTER_POINTER }; }
+  if (isLocked()) window.__webwiiLog?.add("info", "[pointer] mouse locked — move to point, Esc unlocks");
   updatePrompt();
 });
-screenEl?.addEventListener("pointermove", e => {
-  const r = screenEl.getBoundingClientRect();
-  if (pointerMode === "locked") {
-    if (!isLocked()) return; // waiting for click-to-calibrate; stays centered
-    mouse = applyRelativeMovement(mouse || CENTER_POINTER, e.movementX, e.movementY, r, undefined, pointerSens);
-  } else {
-    const mp = mapPointer(e.clientX, e.clientY, r);
-    mouse = mp ? { x: Math.min(1,Math.max(0,0.5+(mp.x-0.5)*pointerSens)), y: Math.min(1,Math.max(0,0.5+(mp.y-0.5)*pointerSens)) } : null;
+document.addEventListener("pointermove", e => {
+  if (isLocked()) {
+    const el = screenEl(); if (!el) return;
+    mouse = applyRelativeMovement(mouse || CENTER_POINTER, e.movementX, e.movementY, el.getBoundingClientRect(), undefined, pointerSens);
+  } else if (inViewport(e)) {
+    absoluteMap(e); // locked mode too: pointer works before/without lock
   }
 });
-screenEl?.addEventListener("pointerleave", () => {
-  if (pointerMode === "absolute") { mouse = null; }
-});
+document.addEventListener("pointerleave", e => {
+  if (pointerMode === "absolute" && inViewport(e)) mouse = null;
+}, true);
 
 let _lastDomAt = 0; // gpu51: DOM text writes 4x/s, state publish every RAF
 function tick() {
