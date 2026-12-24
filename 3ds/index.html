@@ -42,7 +42,7 @@
     // worker actually controls this page, then reload so the navigation
     // itself goes through the worker and gets COOP/COEP headers.
     navigator.serviceWorker.addEventListener('controllerchange', reload);
-    navigator.serviceWorker.register('./coi-sw.js').then((reg) => {
+    navigator.serviceWorker.register('./coi-sw.js?v=46').then((reg) => {
       // Worker already active (return visit / stale worker) but this page
       // still is not isolated: a guarded reload puts us under its control.
       if (reg.active) reload();
@@ -131,6 +131,7 @@
   <span class="badge">Phase 3 · shadow-fixed Azahar core (WebAssembly)</span>
   <span class="badge">Two screens: <b>top 400×240 + bottom 320×240 touch</b></span>
   <span class="badge" id="fpsBadge">FPS —</span>
+  <span class="badge" id="buildBadge">build v46</span>
   <span class="badge" id="coreBadge">Core: not started</span>
 </header>
 
@@ -255,6 +256,6 @@
   Not affiliated with Nintendo. Only load decrypted dumps of cartridges you own, or homebrew.
 </footer>
 
-<script type="module" src="./js/app.js?v=45"></script>
+<script type="module" src="./js/app.js?v=46"></script>
 </body>
 </html>

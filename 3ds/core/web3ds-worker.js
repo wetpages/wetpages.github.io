@@ -6,11 +6,18 @@
 // Hosts the Emscripten module in a dedicated worker so the user's game file can be mounted with
 // WORKERFS: the core reads it lazily (FileReaderSync on slices), nothing is copied into memory or
 // uploaded anywhere. Saves live in IDBFS (IndexedDB) and are flushed periodically.
-import createGaemboy3DS from './gaemboy3ds.js?v=44';
-import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=44';
+import createGaemboy3DS from './gaemboy3ds.js?v=46';
+import { createSaveArchive, parseSaveArchive } from './gaemboy3ds-archive.js?v=46';
 import { summarizeShader, suspectLines, rewriteShader, hashSource, DEFAULT_GLSL_FIXES, PROBE_LADDER, PROBE_LADDER_SHORT, probeRungLabel }
-  from '../js/glsl-fix.js?v=44';
-const ASSET_VERSION = '44';
+  from '../js/glsl-fix.js?v=46';
+const ASSET_VERSION = '46';
+// v46 stage markers: posted to the page BEFORE each risky boot step, so a
+// messageless worker death still leaves the last stage in the page log.
+function markStage(stage) {
+  logLine('[stage] ' + stage);
+  flushLogs();
+  post('stage', { version: ASSET_VERSION, stage });
+}
 
 const SAVES = '/gaemboy/3ds/saves';
 // libctru homebrew only start NDSP if sdmc:/3ds/dspfirm.cdc exists; Azahar's HLE DSP ignores
@@ -1783,11 +1790,15 @@ self.onmessage = async ({ data }) => {
   const file = data.file;
   const romName = file.name.replace(/[^\w.\- ]/g, '_');
   const lowMemory = !!data.lowMemory;
-  if (lowMemory) romCacheBlocks = 16;
-  logLine(`[web3ds] boot received: ${romName} lowMemory=${lowMemory} romCacheBlocks=${romCacheBlocks}`);
-  flushLogs();
+  const initialMemoryMB = (data.initialMemoryMB >= 256 && data.initialMemoryMB <= 1024)
+    ? data.initialMemoryMB : lowMemory ? 512 : 1024;
+  if (initialMemoryMB <= 512) romCacheBlocks = 16;
+  logLine(`[web3ds] boot received: ${romName} lowMemory=${lowMemory} INITIAL_MEMORY=${initialMemoryMB} MB rung=${data.rung ?? 0} romCacheBlocks=${romCacheBlocks}`);
+  markStage('worker-boot-received');
   try {
+    markStage('fingerprint');
     gameKey = await fingerprint(file);
+    markStage('fingerprint-done');
     try {
       romMirror = data.managedCache ? null : await openRomMirror(file, gameKey);
     } catch (err) {
@@ -1797,10 +1808,10 @@ self.onmessage = async ({ data }) => {
     // 1 GB (growable on demand). Halves the boot-time commit that was
     // OOM-trapping Mario Party in SW mode, especially right after a
     // renderer switch when the old worker's memory may not be freed yet.
-    logLine(`[web3ds] creating core (INITIAL_MEMORY=${lowMemory ? 512 : 1024} MB, growable)…`);
-    flushLogs();
+    logLine(`[web3ds] creating core (INITIAL_MEMORY=${initialMemoryMB} MB, growable)…`);
+    markStage('creating-core');
     mod = await createWithMemoryRetry({
-      ...(lowMemory ? { INITIAL_MEMORY: 512 * 1048576 } : {}),
+      INITIAL_MEMORY: initialMemoryMB * 1048576,
       wasmBinary: await loadWasmBinary(),
       canvas: data.canvas || undefined,
       locateFile: (path, prefix) =>
@@ -1833,6 +1844,7 @@ self.onmessage = async ({ data }) => {
         });
       }],
     });
+    markStage('core-created');
     flushLogs();
     post('ready', {
       version: ASSET_VERSION,

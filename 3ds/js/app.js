@@ -3,9 +3,9 @@
 // The core renders BOTH screens stacked in one 400x480 canvas
 // (top 400x240, bottom 320x240 touch) and takes input through a shared-memory
 // struct; offsets below must match the core (same as upstream page).
-import { parseCartridgeFile, fmtBytes } from './cci.js?v=44';
-import { HybridStateStore } from './state-store.js?v=44';
-import { parseGlslFixes } from './glsl-fix.js?v=44';
+import { parseCartridgeFile, fmtBytes } from './cci.js?v=46';
+import { HybridStateStore } from './state-store.js?v=46';
+import { parseGlslFixes } from './glsl-fix.js?v=46';
 
 const OFF = {
   status: 0, frameSeq: 4, fbWidth: 8, fbHeight: 12, fbPtr: 16, throttle: 20, buttons: 24,
@@ -16,7 +16,7 @@ const OFF = {
 };
 const STATE_SIZE = 360;
 const STATUS = ['starting', 'loading…', 'running', 'error'];
-const EXPECTED_VERSION = '44'; // must match worker ASSET_VERSION + ?v= tags
+const EXPECTED_VERSION = '46'; // must match worker ASSET_VERSION + ?v= tags
 let lastCoreMsg = '';
 let loadFailShown = false;
 // Diag7: core log (Italian upstream) when WebGL2 context creation fails —
@@ -209,6 +209,31 @@ let shaderErrorShown = false;
 // most once per boot; a second crash shows the bar instead of looping.
 let autoRestartUsed = false;
 let workerCrashShown = false;
+let restartInProgress = false; // v45: never run two restarts at once
+let crashRestartLowMemory = false; // v45: next boot after a crash uses 512 MB
+// v46 auto-retry ladder: v45 still died messageless on a fresh GPU Mario
+// Party boot (pre-flight ok, then worker gone). A boot crash (before the
+// core is stable 30 s) now retries automatically, one rung safer each
+// time, instead of stopping at the crash bar:
+//   rung 1: INITIAL_MEMORY 512 -> 384 MB
+//   rung 2: + opaque canvas OFF (rules out the v42 alpha:false change)
+//   rung 3: + shader JIT OFF
+//   rung 4: + disk shader cache OFF
+// Explicit URL params (?memory=, ?opaque=, ?shaderjit=, ?diskcache=)
+// still win over the ladder. Stable 30 s resets to rung 0.
+const LADDER_MAX = 4;
+let bootRung = 0;
+let bootStable = false;
+let lastBootStage = 'none';
+function markStage(stage) {
+  lastBootStage = stage;
+  log('[stage] ' + stage + ' (rung ' + bootRung + '/' + LADDER_MAX + ')');
+}
+function ladderLabel(rung) {
+  return ['normal (512 MB, opaque on, shaderjit on, diskcache on)',
+    'memory 384 MB', '+ opaque off', '+ shaderjit off',
+    '+ diskcache off'][rung] || ('rung ' + rung);
+}
 function describeCrash(data = {}) {
   const reason = String(data.reason || '').trim() ||
     [data.name, data.message].filter(Boolean).join(': ').trim();
@@ -225,14 +250,38 @@ function handleWorkerCrash(data = {}) {
   log('[worker] crashed: ' + reason + where);
   if (data.stack) for (const l of String(data.stack).split('\n').slice(0, 12)) log('[worker]   ' + l);
   $('coreBadge').textContent = 'Core: worker crashed';
+  log('[stage] worker crashed at stage=' + lastBootStage + ' rung=' + bootRung + '/' + LADDER_MAX);
   failRequests('Worker crashed: ' + reason);
+  // v46 ladder: boot crash on GPU before stable -> next rung automatically
+  // (no checkbox needed; this is the messageless-boot fix). Crashes after
+  // 30 s stable, in software mode, or past rung 4 fall through to the bar.
+  if (!useSw && !bootStable && currentFile && bootRung < LADDER_MAX) {
+    bootRung++;
+    status('Worker stopped at stage "' + lastBootStage + '" — auto-retry rung ' +
+      bootRung + '/' + LADDER_MAX + ' (' + ladderLabel(bootRung) + ')…', 'warn');
+    log('[ladder] boot crash (' + reason + ') at stage=' + lastBootStage +
+        ' -> auto-retry rung ' + bootRung + '/' + LADDER_MAX + ': ' + ladderLabel(bootRung));
+    renderLog();
+    const messagelessLadder = reason.startsWith('the browser reported no message');
+    setTimeout(() => restartGame().catch((e) => status('Ladder retry failed: ' + e.message, 'warn')),
+      messagelessLadder ? 2500 : 600);
+    return;
+  }
+  if (!useSw && !bootStable && bootRung >= LADDER_MAX)
+    log('[ladder] all ' + LADDER_MAX + ' rungs tried, last stage=' + lastBootStage + ' — giving up, Copy log please');
   const auto = localStorage.getItem('web3ds:v1:auto-restart') === '1';
   if (auto && !autoRestartUsed && currentFile) {
     autoRestartUsed = true;
     status('Worker crashed (' + reason + ') — auto-restarting the same game once…', 'warn');
     log('[web3ds] auto-restart after crash (once per boot): ' + reason);
     renderLog();
-    setTimeout(() => restartGame().catch((e) => status('Auto-restart failed: ' + e.message, 'warn')), 600);
+    // v45: a messageless stop (OOM/GPU death) leaves the old worker's
+    // contexts + 1 GB shared memory lingering; restarting 600 ms later
+    // booted a second 1 GB core on top and died the same way. Wait longer;
+    // restartGame also skips dead-worker shutdown and boots low-memory.
+    const messageless = reason.startsWith('the browser reported no message');
+    setTimeout(() => restartGame().catch((e) => status('Auto-restart failed: ' + e.message, 'warn')),
+      messageless ? 2500 : 600);
     return;
   }
   const advice = useSw
@@ -366,7 +415,7 @@ async function ensureAudio() {
   if (audioCtx) { if (!paused && !muted) audioCtx.resume().catch(() => {}); return; }
   try {
     audioCtx = new AudioContext({ latencyHint: 'interactive' });
-    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=44');
+    await audioCtx.audioWorklet.addModule('./core/gaemboy3ds-audio.js?v=46');
     audioNode = new AudioWorkletNode(audioCtx, 'gaemboy3ds-audio', { outputChannelCount: [2] });
     audioNode.connect(audioCtx.destination);
     audioNode.port.onmessage = ({ data }) => {
@@ -441,6 +490,8 @@ async function boot(file) {
     return;
   }
   currentFile = file;
+  bootStable = false;
+  markStage('boot-start');
   await inspect(file);
   renderSlots();
   if (cartridge && cartridge.main && !cartridge.main.decrypted) {
@@ -480,8 +531,10 @@ async function boot(file) {
   $('coreBadge').textContent = 'Core: loading ' + file.name + '…';
   status('Booting ' + file.name + ' (' + fmtBytes(file.size) + ') — read locally, never uploaded…');
   log('Booting ' + file.name + ' (' + fmtBytes(file.size) + ')…');
+  log('[ladder] boot rung ' + bootRung + '/' + LADDER_MAX + ': ' + ladderLabel(bootRung));
+  markStage('preflight-ok');
   const t0 = performance.now();
-  worker = new Worker(new URL('../core/web3ds-worker.js?v=44', import.meta.url), { type: 'module' });
+  worker = new Worker(new URL('../core/web3ds-worker.js?v=46', import.meta.url), { type: 'module' });
   worker.onerror = (e) => handleWorkerCrash({
     name: e.error?.name, message: e.message || e.error?.message,
     stack: e.error?.stack, filename: e.filename, lineno: e.lineno, colno: e.colno });
@@ -490,6 +543,7 @@ async function boot(file) {
   worker.onmessage = ({ data }) => {
     switch (data.type) {
       case 'hello': checkVersion(data.version); break;
+      case 'stage': markStage(data.stage); break;
       case 'gpu-context-failed':
         checkVersion(data.version);
         showGpuContextFailed();
@@ -576,7 +630,10 @@ async function boot(file) {
           status('Core shared-state mismatch (' + data.stateSize + ' B, expected ' + STATE_SIZE + ').', 'warn');
           return;
         }
-        setTimeout(() => { autoRestartUsed = false; }, 30000); // stable 30s re-arms auto-restart
+        markStage('core-ready');
+        setTimeout(() => { autoRestartUsed = false; bootStable = true;
+          if (bootRung) log('[ladder] stable 30 s at rung ' + bootRung + ' — ladder reset to rung 0');
+          bootRung = 0; markStage('stable-30s'); }, 30000); // stable 30s re-arms auto-restart + resets ladder
         log('WASM core ready in ' + (performance.now() - t0).toFixed(0) + ' ms');
         $('pauseBtn').disabled = false;
         $('muteBtn').disabled = false;
@@ -678,6 +735,9 @@ async function boot(file) {
     citra_enable_motion: 'enabled',
     citra_motion_sensitivity: '100',
   };
+  // v46 ladder rungs 3/4 (explicit URL params win).
+  if (bootRung >= 3 && !urlParams.has('shaderjit')) coreOptions.citra_use_shader_jit = 'disabled';
+  if (bootRung >= 4 && !urlParams.has('diskcache')) coreOptions.citra_use_disk_shader_cache = 'disabled';
   if (useSw) {
     // v44 software-renderer low-memory profile. Mario Party Island Tour
     // died at boot in SW mode with a messageless worker stop (wasm trap /
@@ -720,16 +780,35 @@ async function boot(file) {
       catch (err2) { log('[video] OffscreenCanvas unavailable, software renderer: ' + err2.message); }
     }
   }
+  if (crashRestartLowMemory && !useSw) log('[web3ds] crash-restart low-memory boot: INITIAL_MEMORY=512 MB, ROM cache 16 MB (old core may still be freeing)');
+  // v45: EVERY boot defaults to the 512 MB reservation (growable), not
+  // just software/crash-restart. Fresh GPU Mario Party boots also died
+  // messageless after pre-flight (v42-v44 changed nothing on the fresh
+  // GPU path except opaque canvas + crash capture, so the 1 GB commit
+  // under memory pressure is the suspect). ?memory=1024 restores 1 GB.
+  const bootLowMemory = urlParams.get('memory') !== '1024';
+  // v46 rung 1: 384 MB initial reservation (growable). ?memory=<MB> wins.
+  const memParam = parseInt(urlParams.get('memory'), 10);
+  const initialMemoryMB = (memParam >= 256 && memParam <= 1024) ? memParam
+    : bootRung >= 1 ? 384 : 512;
+  // v46 rung 2: opaque canvas off. ?opaque= wins.
+  const bootOpaque = urlParams.has('opaque') ? urlParams.get('opaque') !== '0' : bootRung < 2;
+  log('[ladder] rung ' + bootRung + ' config: INITIAL_MEMORY=' + initialMemoryMB +
+      ' MB opaque=' + bootOpaque + ' shader_jit=' + coreOptions.citra_use_shader_jit +
+      ' disk_cache=' + coreOptions.citra_use_disk_shader_cache);
+  crashRestartLowMemory = false;
   navigator.storage?.persist?.().catch(() => {});
   if (offscreen) {
     // managedCache:true = core reads the picked file lazily; no giant ROM copy in browser storage.
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: useSw, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0', canvas: offscreen }, [offscreen]);
+    markStage('boot-posted-gpu');
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: bootLowMemory, initialMemoryMB, rung: bootRung, glslFixes, shaderDump, present: presentMode, opaque: bootOpaque, canvas: offscreen }, [offscreen]);
   } else {
     if (!extraArgs.includes('--sw')) extraArgs.push('--sw');
     try { swCtx = canvas.getContext('2d'); }
     catch { swCtx = freshCanvas().getContext('2d'); } // transferred canvas: never throw here
     status('Software renderer (no OffscreenCanvas/WebGL2 path) — heavy 3D games will be slow.', 'warn');
-    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: true, glslFixes, shaderDump, present: presentMode, opaque: urlParams.get('opaque') !== '0' });
+    markStage('boot-posted-sw');
+    worker.postMessage({ type: 'boot', file, extraArgs, managedCache: true, lowMemory: true, initialMemoryMB, rung: bootRung, glslFixes, shaderDump, present: presentMode, opaque: bootOpaque });
   }
   canvas.focus({ preventScroll: true });
 }
@@ -1096,14 +1175,29 @@ function updateRendererBtn() {
 // cannot be transferred twice), and boot the same File object again.
 // Stored saves/states in browser storage are untouched.
 async function restartGame(swOverride) {
+  if (restartInProgress) { log('[web3ds] restart already in progress — ignoring duplicate'); return; }
   if (!currentFile) { status('Load a game first.', 'warn'); return; }
+  restartInProgress = true;
+  try { await restartGameInner(swOverride); } finally { restartInProgress = false; }
+}
+async function restartGameInner(swOverride) {
   if (swOverride !== undefined) {
     useSw = !!swOverride;
     localStorage.setItem('web3ds:v1:renderer', useSw ? 'sw' : 'gl');
   }
   const file = currentFile;
-  try { if (worker) await requestCommand('sync-saves', {}, 5000); } catch { /* crashed/slow worker: saves already synced periodically */ }
-  await shutdownWorker(); // lose GL contexts explicitly (diag7)
+  const crashed = workerCrashShown;
+  if (crashed) {
+    // v45: a crashed worker cannot sync saves or ack shutdown — asking it
+    // only burned 5 s + 1.5 s and logged a scary TIMEOUT. Terminate it,
+    // settle longer so Chrome frees its contexts/memory, and boot the
+    // replacement low-memory (512 MB) instead of another 1 GB reservation.
+    log('[web3ds] restarting after crash: skipping sync/shutdown (worker already dead), low-memory boot');
+    crashRestartLowMemory = true;
+  } else {
+    try { if (worker) await requestCommand('sync-saves', {}, 5000); } catch { /* slow worker: saves already synced periodically */ }
+    await shutdownWorker(); // lose GL contexts explicitly (diag7)
+  }
   // v44: drop every reference to the old core's shared memory BEFORE the
   // new worker allocates its own. The audio worklet held the whole 1 GB
   // buffer and the page held `memory`, so a renderer switch/restart could
@@ -1117,7 +1211,7 @@ async function restartGame(swOverride) {
   // Diag8: give Chrome a beat to actually free the old worker's contexts
   // before the new worker asks for one (exhaustion "every time" on restart).
   // Software mode gets longer: its worker + shared memory are the big ones.
-  await new Promise((r) => setTimeout(r, useSw ? 900 : 300));
+  await new Promise((r) => setTimeout(r, crashed ? 2500 : useSw ? 900 : 600));
   swCtx = null;
   swImage = null;
   lastSeq = 0;
@@ -1157,12 +1251,12 @@ const drop = $('drop');
 const fileInput = $('fileInput');
 drop.addEventListener('click', () => fileInput.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') fileInput.click(); });
-fileInput.addEventListener('change', () => boot(fileInput.files[0]));
+fileInput.addEventListener('change', () => { bootRung = 0; boot(fileInput.files[0]); });
 for (const ev of ['dragover', 'dragenter'])
   drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
 for (const ev of ['dragleave', 'drop'])
   drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); });
-drop.addEventListener('drop', (e) => boot(e.dataTransfer.files[0]));
+drop.addEventListener('drop', (e) => { bootRung = 0; boot(e.dataTransfer.files[0]); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => e.preventDefault());
 
@@ -1228,6 +1322,7 @@ $('copyLogBtn').addEventListener('click', async () => {
   const text = 'Web3DS log v' + EXPECTED_VERSION + '\npage: ' + location.href + '\nua: ' + navigator.userAgent +
     '\nstatus: ' + $('status').textContent +
     '\npreflight: count=' + preflightCount + ' passed=' + preflightPassed +
+    '\nladder: rung=' + bootRung + '/' + LADDER_MAX + ' stable=' + bootStable + ' lastStage=' + lastBootStage +
     '\naudio: ' + (audioStats ? JSON.stringify(audioStats) : 'no stats') +
     (memory ? ' dropped=' + readI('audioDropped') + ' producedFrames=' + readI('audioFrames') : '') +
     '\n\n' + logLines.join('\n');
