@@ -35,7 +35,7 @@
   <span class="badge">Wii games in your browser</span>
   <span class="badge warn">Wii Remote wired into the core 🎮</span>
   <span class="badge" id="coi">isolation: ?</span>
-  <span class="badge" id="buildBadge">build gpu59</span>
+  <span class="badge" id="buildBadge">build gpu60</span>
 </header>
 <div class="ww-wrap">
 <ol class="steps">
@@ -597,6 +597,7 @@
 <p style="font-size:16px"><label>🔬 Graphics diagnostic <select id="diagModeSelect" style="font-size:16px"></select></label> <span class="muted" style="font-size:13px">or press 🔬 Auto-diagnose up top — it cycles every mode, 2.5s each. If the 3D appears, note the yellow label!</span></p>
 <p style="font-size:16px"><label>🎮 Wii Remote orientation <select id="orientationSelect" style="font-size:16px"><option value="vertical" selected>Vertical (point at screen)</option><option value="horizontal">Horizontal (sideways, like Mario Kart)</option></select></label> <span class="muted" id="orientationNote" style="font-size:13px"></span></p>
 <p style="font-size:16px"><label>🖱 Pointer sensitivity <input id="pointerSens" type="range" min="0.2" max="3" step="0.1" value="1"> <span id="pointerSensVal">1.0x</span></label></p>
+<p style="font-size:16px"><label>🖱 Pointer channel <select id="pointerChannelSelect" style="font-size:16px"><option value="both" selected>Auto (analog + digital)</option><option value="analog">Analog cStick only</option><option value="digital">Digital C-stick only</option></select></label> <label><input id="pointerDiagToggle" type="checkbox" checked> Pointer diagnostic overlay</label></p>
 <p style="font-size:16px"><label>🖱 Pointer mode <select id="pointerModeSelect" style="font-size:16px"><option value="locked" selected>Locked + centered (click game, Esc unlocks)</option><option value="absolute">Absolute (cursor follows mouse position)</option></select></label></p>
 <h3>Controller (VEX V5 or any gamepad)</h3>
 <div id="padStatus">No controller yet — plug in / pair the VEX V5 controller and press any button.</div>

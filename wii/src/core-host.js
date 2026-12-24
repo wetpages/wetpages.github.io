@@ -737,6 +737,21 @@ export class EmulatorHost {
     if (nc.buttons & 1) mask |= 1 << 5;  // Nunchuk C -> L
     if (nc.buttons & 2) mask |= 1 << 6;  // Nunchuk Z -> R
     if (Math.abs(nc.accelX || 0) > 2000) mask |= 1 << 22; // NUNCHUK_SHAKE
+    // gpu60: pointer was STILL dead sending only analog cStick bytes.
+    // Shubin core's Wii IR is driven by the C_STICK_* mask bits (their
+    // keyboard IJKL / gamepad right-stick digital threshold), analog
+    // bytes alone may be GC-only. Send BOTH channels: analog absolute
+    // position + digital bits from pointer offset vs center. Channel
+    // selectable (webwii:v1:pointer-channel: both|analog|digital).
+    let _chan = "both";
+    try { _chan = localStorage.getItem("webwii:v1:pointer-channel") || "both"; } catch {}
+    if (wm.pointerX >= 0 && _chan !== "analog") {
+      const ox = wm.pointerX / 1023 - 0.5, oy = wm.pointerY / 767 - 0.5;
+      if (ox > 0.04) mask |= 1 << 19;       // C_STICK_RIGHT
+      if (ox < -0.04) mask |= 1 << 18;      // C_STICK_LEFT
+      if (oy < -0.04) mask |= 1 << 16;      // C_STICK_UP (screen y down)
+      if (oy > 0.04) mask |= 1 << 17;       // C_STICK_DOWN
+    }
     const clamp255 = v => Math.max(0, Math.min(255, Math.round(v)));
     const base = this._baseInputState || {};
     const ncStickActive = Math.abs(nc.stickX || 0) > 0 || Math.abs(nc.stickY || 0) > 0;
@@ -748,13 +763,19 @@ export class EmulatorHost {
       // is +1 for Stick Up, so add, don't subtract. X was already right.
       stickY: ncStickActive ? clamp255(128 + (nc.stickY || 0) / 1000 * 127) : clamp255(base.stickY ?? 128),
       // Pointer (mouse) wins cStick when visible; else keyboard/gamepad cStick.
-      cStickX: wm.pointerX >= 0 ? clamp255(wm.pointerX / 1023 * 255) : clamp255(base.cStickX ?? 128),
-      cStickY: wm.pointerY >= 0 ? clamp255(255 - wm.pointerY / 767 * 255) : clamp255(base.cStickY ?? 128),
+      cStickX: wm.pointerX >= 0 && _chan !== "digital" ? clamp255(wm.pointerX / 1023 * 255) : clamp255(base.cStickX ?? 128),
+      cStickY: wm.pointerY >= 0 && _chan !== "digital" ? clamp255(255 - wm.pointerY / 767 * 255) : clamp255(base.cStickY ?? 128),
       triggerLeft: base.triggerLeft || 0, triggerRight: base.triggerRight || 0,
       analogA: (mask & 1) ? 255 : (base.analogA || 0),
       analogB: (mask & 2) ? 255 : (base.analogB || 0),
       inputGeneration: (this._wmGen = ((this._wmGen || 0) + 1) >>> 0) || 1
     });
+    // gpu60 diagnostic: exact values sent to core, read by overlay.
+    try { window.__webwiiPointerDiag = { pointerX: wm.pointerX ?? -1, pointerY: wm.pointerY ?? -1,
+      channel: _chan, mask: mask >>> 0,
+      cStickX: wm.pointerX >= 0 && _chan !== "digital" ? clamp255(wm.pointerX / 1023 * 255) : clamp255(base.cStickX ?? 128),
+      cStickY: wm.pointerY >= 0 && _chan !== "digital" ? clamp255(255 - wm.pointerY / 767 * 255) : clamp255(base.cStickY ?? 128),
+      at: performance.now() }; } catch {}
   }
 
   async saveState(slot = 0) {

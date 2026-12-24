@@ -298,6 +298,26 @@ document.addEventListener("pointermove", e => {
     absoluteMap(e); // locked mode too: pointer works before/without lock
   }
 });
+// gpu60: pointer channel select + diagnostic overlay showing exact
+// coords/bytes/mask sent to core (screenshot proves which stage dies).
+const chanEl = $("pointerChannelSelect");
+try { if (chanEl) chanEl.value = localStorage.getItem("webwii:v1:pointer-channel") || "both"; } catch {}
+chanEl?.addEventListener("change", () => { try { localStorage.setItem("webwii:v1:pointer-channel", chanEl.value); } catch {}
+  window.__webwiiLog?.add("info", `[pointer] channel -> ${chanEl.value} (gpu60)`); });
+const diagEl = document.createElement("div");
+diagEl.id = "pointerDiagOverlay";
+diagEl.style.cssText = "position:fixed;left:10px;bottom:10px;z-index:9998;background:#000c;color:#0f0;font:700 14px monospace;padding:8px 12px;border:2px solid #0f0;border-radius:8px;pointer-events:none;white-space:pre";
+document.body.appendChild(diagEl);
+const diagToggle = $("pointerDiagToggle");
+setInterval(() => {
+  const d = window.__webwiiPointerDiag, wm = window.__webwiiWiimote;
+  diagEl.style.display = (!diagToggle || diagToggle.checked) ? "" : "none";
+  if (!d) { diagEl.textContent = "🖱 pointer diag: no input sent yet"; return; }
+  const bits = [16,17,18,19].map(i => (d.mask >> i) & 1).join("");
+  diagEl.textContent = `🖱 mouse ${wm?.pointer?.visible ? wm.pointer.x.toFixed(2)+","+wm.pointer.y.toFixed(2) : "-"} locked=${isLocked()}\n` +
+    `sent pointerX=${d.pointerX} pointerY=${d.pointerY} chan=${d.channel}\n` +
+    `cStick=${d.cStickX},${d.cStickY} C_STICK bits(U/D/L/R)=${bits} mask=0x${d.mask.toString(16)}`;
+}, 250);
 document.addEventListener("pointerleave", e => {
   if (pointerMode === "absolute" && inViewport(e)) mouse = null;
 }, true);
