@@ -152,13 +152,31 @@ function applyShakeTarget() {
 }
 function setShakeTarget(t) {
   shakeTarget = saveShakeTarget(t); applyShakeTarget();
+// gpu57: Reverse Nunchuk stick toggle (button + hotkey M, persisted).
+// Default Normal (gpu57 fixed W=up); Reversed flips both stick axes.
+let nunchukReversed = false;
+try { nunchukReversed = localStorage.getItem("webwii:v1:nunchuk-reversed") === "1"; } catch {}
+function applyNunchukReverse() {
+  globalThis.__webwiiNunchukReversed = nunchukReversed;
+  const btn = $("nunchukReverseBtn");
+  if (btn) { btn.textContent = nunchukReversed ? "🥊 Nunchuk: Reversed" : "🥊 Nunchuk: Normal";
+    btn.setAttribute("aria-pressed", String(nunchukReversed)); }
+}
+function setNunchukReversed(v) {
+  nunchukReversed = !!v;
+  try { localStorage.setItem("webwii:v1:nunchuk-reversed", nunchukReversed ? "1" : "0"); } catch {}
+  applyNunchukReverse();
+  window.__webwiiLog?.add("info", `[nunchuk] stick ${nunchukReversed ? "REVERSED" : "normal"}`);
+}
+$("nunchukReverseBtn")?.addEventListener("click", () => setNunchukReversed(!nunchukReversed));
+applyNunchukReverse();
   window.__webwiiLog?.add("info", `[shake] shake keys now shake the ${shakeTarget === "nunchuk" ? "Nunchuk" : "Wii Remote"}`);
 }
 $("shakeTargetBtn")?.addEventListener("click", () => setShakeTarget(toggleShakeTarget(shakeTarget)));
 applyShakeTarget();
 // Remappable hotkeys (🎮 Controls > Hotkeys): T = orientation, N = shake
 // target by default. Saved binds win; defaults apply until rebound.
-const HOTKEY_DEFAULTS = { toggle_orientation: "KeyT", swap_shake_target: "KeyN" };
+const HOTKEY_DEFAULTS = { toggle_orientation: "KeyT", swap_shake_target: "KeyN", reverse_nunchuk: "KeyM" };
 function hotkeyAction(code) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem("webwii:v1:keybinds") || "{}"); } catch {}
@@ -173,6 +191,7 @@ addEventListener("keydown", e => {
   if (!action) return;
   e.preventDefault();
   if (action === "toggle_orientation") setOrientation(toggleOrientation(orientation));
+  else if (action === "reverse_nunchuk") setNunchukReversed(!nunchukReversed);
   else setShakeTarget(toggleShakeTarget(shakeTarget));
 });
 let pointerMode = "locked";
@@ -285,6 +304,7 @@ function tick() {
   wm.pressed = rotatePressedForOrientation(wm.pressed, orientation);
   const padStick = pad ? { x: applyDeadzonePad(pad.axes?.[0] ?? 0), y: applyDeadzonePad(pad.axes?.[1] ?? 0) } : null;
   const ncState = nunchukFromInputs({ keys: nunchukKeys, padStick });
+  if (nunchukReversed) { ncState.stickX = -ncState.stickX; ncState.stickY = -ncState.stickY; }
   routeShake(wm, ncState, shakeTarget);
   globalThis.__webwiiNunchuk = ncState;
   globalThis.__webwiiWiimote = wm;

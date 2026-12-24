@@ -7,7 +7,7 @@ if ($('coi')) $('coi').textContent = 'isolation: ' + (window.crossOriginIsolated
 // gpu26: build banner -- header badge (static HTML) + this log line +
 // FPS readout, so a screenshot/log proves which build is running and
 // a stale server on 8410 can't masquerade as the new build.
-log('[build] WebWii build gpu56 (Clear all data button)');
+log('[build] WebWii build gpu57 (Nunchuk stick fixed W=up + Reverse Nunchuk toggle button/M)');
 // ---------- keybinds (Web3DS pattern: click -> press key, swap, reset, persist) ----------
 const GROUPS = [
   ['Wii Remote', [['wiimote_up','D-Pad Up','ArrowUp'],['wiimote_down','D-Pad Down','ArrowDown'],
@@ -25,7 +25,8 @@ const GROUPS = [
     ['nunchuk_tilt_right','Tilt Right','KeyE']]],
   ['Hotkeys', [['save_state','Save state (slot 1)','F2'],['load_state','Load state (slot 1)','F4'],
     ['toggle_orientation','Remote: horizontal / vertical','KeyT'],
-    ['swap_shake_target','Shake: Wii Remote / Nunchuk','KeyN']]],
+    ['swap_shake_target','Shake: Wii Remote / Nunchuk','KeyN'],
+    ['reverse_nunchuk','Reverse Nunchuk stick','KeyM']]],
 ];
 const DEFAULTS = {}; for (const [, items] of GROUPS) for (const [id, , code] of items) DEFAULTS[id] = code;
 const KEY_STORE = 'webwii:v1:keybinds';

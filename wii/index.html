@@ -35,7 +35,7 @@
   <span class="badge">Wii games in your browser</span>
   <span class="badge warn">Wii Remote wired into the core 🎮</span>
   <span class="badge" id="coi">isolation: ?</span>
-  <span class="badge" id="buildBadge">build gpu56</span>
+  <span class="badge" id="buildBadge">build gpu57</span>
 </header>
 <div class="ww-wrap">
 <ol class="steps">
@@ -49,6 +49,7 @@
   <button id="orientationToggleBtn" type="button" aria-pressed="false" title="Turn the Wii Remote sideways (horizontal) or upright (vertical)" style="font-size:17px;padding:14px 22px">🎮 Remote: ↕ Vertical</button>
   <button id="diagCycleBtn" type="button" title="Cycle every graphics diagnostic (blue-3D hunt)" style="font-size:17px;padding:14px 22px">🔬 Auto-diagnose</button>
   <button id="shakeTargetBtn" type="button" aria-pressed="false" title="Choose what the shake keys shake: Wii Remote or Nunchuk" style="font-size:17px;padding:14px 22px">🫨 Shake: Wii Remote</button>
+  <button id="nunchukReverseBtn" type="button" aria-pressed="false" title="Reverse the Nunchuk stick directions (hotkey M)" style="font-size:17px;padding:14px 22px">🥊 Nunchuk: Normal</button>
 </div>
 <p class="muted" style="text-align:center;margin:0 0 14px">Wii games only. Needs desktop Chrome. Only games you own — no games included. Wii Remote: mouse points, X = A, Z = B — or use your VEX V5 controller.</p>
 </div>
@@ -221,6 +222,7 @@
                                 <li><span>Shake fwd / back</span><span><kbd data-bind-label="wiimote_shake_forward">U</kbd> <kbd data-bind-label="wiimote_shake_back">O</kbd></span></li>
                                 <li><span>↔ Horizontal / vertical</span><kbd data-bind-label="toggle_orientation">T</kbd></li>
                                 <li><span>🫨 Shake target swap</span><kbd data-bind-label="swap_shake_target">N</kbd></li>
+                                <li><span>🥊 Reverse Nunchuk</span><kbd data-bind-label="reverse_nunchuk">M</kbd></li>
                               </ul>
                               </div>
                               <h2 style="margin-top:14px">🥊 Nunchuk keys</h2>

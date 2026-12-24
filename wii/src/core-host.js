@@ -735,7 +735,10 @@ export class EmulatorHost {
     this.adapter.setInputState?.({
       mask,
       stickX: clamp255(128 + (nc.stickX || 0) / 1000 * 127),
-      stickY: clamp255(128 - (nc.stickY || 0) / 1000 * 127),
+      // gpu57: Nunchuk Y was reversed (W moved down). Core stick byte:
+      // up = high (input.js axisToPadByte inverts pad Y), and nc.stickY
+      // is +1 for Stick Up, so add, don't subtract. X was already right.
+      stickY: clamp255(128 + (nc.stickY || 0) / 1000 * 127),
       cStickX: wm.pointerX >= 0 ? clamp255(wm.pointerX / 1023 * 255) : 128,
       cStickY: wm.pointerY >= 0 ? clamp255(255 - wm.pointerY / 767 * 255) : 128,
       triggerLeft: 0, triggerRight: 0, analogA: 0, analogB: 0,
