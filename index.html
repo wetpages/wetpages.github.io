@@ -27,7 +27,7 @@
   <p>Pick a system — everything runs in your browser, games never leave your device.</p>
 </header>
 <main id="grid"></main>
-<footer>Only load dumps of cartridges you own, or homebrew.</footer>
+<footer>Only load dumps of cartridges you own, or homebrew.<br><span id="offlineStatus">Caching emulators for offline use…</span></footer>
 <script>
   // Add a new emulator: drop its folder next to this file and add one entry here.
   const EMULATORS = [
@@ -39,6 +39,18 @@
   document.getElementById('grid').innerHTML = EMULATORS.map((e) =>
     `<a class="card" href="${e.path}"><div class="icon">${e.icon}</div><h2>${e.name}</h2><p>${e.desc}</p></a>`
   ).join('');
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data && e.data.type === 'offline-ready') {
+        document.getElementById('offlineStatus').textContent =
+          '✅ Cached — homepage + both emulators work offline now.';
+      }
+    });
+    navigator.serviceWorker.register('./offline-sw.js').catch(() => {
+      document.getElementById('offlineStatus').textContent = '';
+    });
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  }
 </script>
 </body>
 </html>

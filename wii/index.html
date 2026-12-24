@@ -12,7 +12,14 @@
   // Cross-origin isolation for static hosts (GitHub Pages): register coi-sw
   // and reload once it controls the page (same pattern as Web3DS).
   (function () {
-    if (window.crossOriginIsolated) { sessionStorage.removeItem('webwii-coi'); return; }
+    if (window.crossOriginIsolated) {
+      sessionStorage.removeItem('webwii-coi');
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('./coi-sw.js?v=gpu57-offline1').catch(() => {});
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+      }
+      return;
+    }
     if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
     var guard = JSON.parse(sessionStorage.getItem('webwii-coi') || '{"n":0,"t":0}');
     function reload() {
@@ -23,7 +30,7 @@
       location.reload();
     }
     navigator.serviceWorker.addEventListener('controllerchange', reload);
-    navigator.serviceWorker.register('./coi-sw.js').then(function (reg) {
+    navigator.serviceWorker.register('./coi-sw.js?v=gpu57-offline1').then(function (reg) {
       if (reg.active && !navigator.serviceWorker.controller) reload();
     }).catch(function () {});
   })();
