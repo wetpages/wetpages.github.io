@@ -7,7 +7,7 @@ if ($('coi')) $('coi').textContent = 'isolation: ' + (window.crossOriginIsolated
 // gpu26: build banner -- header badge (static HTML) + this log line +
 // FPS readout, so a screenshot/log proves which build is running and
 // a stale server on 8410 can't masquerade as the new build.
-log('[build] WebWii build gpu60 (pointer BOTH channels: analog cStick + digital C_STICK mask bits, diagnostic overlay)');
+log('[build] WebWii build gpu61 (fix nunchukReversed scope ReferenceError that killed pointer/diag input loop)');
 // ---------- keybinds (Web3DS pattern: click -> press key, swap, reset, persist) ----------
 const GROUPS = [
   ['Wii Remote', [['wiimote_up','D-Pad Up','ArrowUp'],['wiimote_down','D-Pad Down','ArrowDown'],

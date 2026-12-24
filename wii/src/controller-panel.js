@@ -152,8 +152,15 @@ function applyShakeTarget() {
 }
 function setShakeTarget(t) {
   shakeTarget = saveShakeTarget(t); applyShakeTarget();
+  window.__webwiiLog?.add("info", `[shake] shake keys now shake the ${shakeTarget === "nunchuk" ? "Nunchuk" : "Wii Remote"}`);
+}
+$("shakeTargetBtn")?.addEventListener("click", () => setShakeTarget(toggleShakeTarget(shakeTarget)));
+applyShakeTarget();
 // gpu57: Reverse Nunchuk stick toggle (button + hotkey M, persisted).
 // Default Normal (gpu57 fixed W=up); Reversed flips both stick axes.
+// gpu61: this block was inserted INSIDE setShakeTarget(), so
+// nunchukReversed was function-scoped and tick() threw ReferenceError
+// every frame, killing pointer/diag publishing. Top-level now.
 let nunchukReversed = false;
 try { nunchukReversed = localStorage.getItem("webwii:v1:nunchuk-reversed") === "1"; } catch {}
 function applyNunchukReverse() {
@@ -170,10 +177,6 @@ function setNunchukReversed(v) {
 }
 $("nunchukReverseBtn")?.addEventListener("click", () => setNunchukReversed(!nunchukReversed));
 applyNunchukReverse();
-  window.__webwiiLog?.add("info", `[shake] shake keys now shake the ${shakeTarget === "nunchuk" ? "Nunchuk" : "Wii Remote"}`);
-}
-$("shakeTargetBtn")?.addEventListener("click", () => setShakeTarget(toggleShakeTarget(shakeTarget)));
-applyShakeTarget();
 // Remappable hotkeys (🎮 Controls > Hotkeys): T = orientation, N = shake
 // target by default. Saved binds win; defaults apply until rebound.
 const HOTKEY_DEFAULTS = { toggle_orientation: "KeyT", swap_shake_target: "KeyN", reverse_nunchuk: "KeyM" };
@@ -324,6 +327,7 @@ document.addEventListener("pointerleave", e => {
 
 let _lastDomAt = 0; // gpu51: DOM text writes 4x/s, state publish every RAF
 function tick() {
+  requestAnimationFrame(tick); // gpu61: schedule FIRST so one error can never kill the input loop
   const _domDue = performance.now() - _lastDomAt >= 250;
   if (_domDue) _lastDomAt = performance.now();
   const pad = currentPad();
@@ -369,7 +373,6 @@ function tick() {
     `pointer ${wm.pointer.visible ? wm.pointer.x.toFixed(2)+","+wm.pointer.y.toFixed(2) : "-"} · ` +
     `buttons ${[...wm.pressed].join(" ")||"-"} · tilt ${wm.tilt.x.toFixed(2)},${wm.tilt.y.toFixed(2)} ` +
     `(sent to the core)`;
-  requestAnimationFrame(tick);
 }
 $("padResetStandard")?.addEventListener("click", () => { mapping = saveWiimotePadMapping(wiimoteStandardMapping(currentPad()?.id||"")); renderMap(); });
 $("padResetVex")?.addEventListener("click", () => { mapping = saveWiimotePadMapping(wiimoteVexGuessMapping(currentPad()?.id||"")); renderMap(); });
