@@ -217,7 +217,11 @@ const screenEl = () => document.getElementById("screen");
 const viewportEl = () => document.querySelector(".screen-viewport");
 const promptEl = $("pointerLockPrompt");
 const modeEl = $("pointerModeSelect");
-const isLocked = () => !!screenEl() && document.pointerLockElement === screenEl();
+// gpu59: any locked element counts. The host can replace the canvas node,
+// so comparing against the current #screen missed a live lock and the
+// handler fell through to absolute mapping with clientX/Y frozen at the
+// lock point (the middle) — pointer stuck center while mouse was locked.
+const isLocked = () => !!document.pointerLockElement;
 function updatePrompt() {
   if (promptEl) promptEl.hidden = !(pointerMode === "locked" && !isLocked() && window.__webwiiGameStarted);
 }
@@ -263,15 +267,34 @@ document.addEventListener("pointerdown", e => {
 });
 addEventListener("pointerup", e => { if (e.button === 0) mousePressed.delete("A"); });
 addEventListener("pointercancel", () => mousePressed.delete("A"));
-document.addEventListener("pointerlockchange", () => {
+let _lockMoveLogged = false;
+document.addEventListener("pointerlockchange", () => { _lockMoveLogged = false;
   if (isLocked()) window.__webwiiLog?.add("info", "[pointer] mouse locked — move to point, Esc unlocks");
   updatePrompt();
 });
+// gpu59: pointer-lock movement comes from mousemove (the canonical
+// Pointer Lock event); PointerEvent movementX/Y is unreliable/zero in
+// some Chrome paths, which left the Wii pointer locked in the middle.
+// Sum coalesced events so fast moves aren't dropped. pointermove now
+// only handles the unlocked absolute mapping (no double-counting).
+document.addEventListener("mousemove", e => {
+  if (!isLocked()) return;
+  const el = screenEl() || viewportEl(); if (!el) return;
+  let dx = e.movementX || 0, dy = e.movementY || 0;
+  try {
+    const coalesced = e.getCoalescedEvents?.();
+    if (coalesced?.length > 1) {
+      dx = coalesced.reduce((a, c) => a + (c.movementX || 0), 0);
+      dy = coalesced.reduce((a, c) => a + (c.movementY || 0), 0);
+    }
+  } catch {}
+  if (!dx && !dy) return;
+  mouse = applyRelativeMovement(mouse || CENTER_POINTER, dx, dy, el.getBoundingClientRect(), undefined, pointerSens);
+  if (!_lockMoveLogged) { _lockMoveLogged = true;
+    window.__webwiiLog?.add("info", `[pointer] locked movement dx=${dx} dy=${dy} -> ${mouse.x.toFixed(2)},${mouse.y.toFixed(2)} (gpu59)`); }
+});
 document.addEventListener("pointermove", e => {
-  if (isLocked()) {
-    const el = screenEl(); if (!el) return;
-    mouse = applyRelativeMovement(mouse || CENTER_POINTER, e.movementX, e.movementY, el.getBoundingClientRect(), undefined, pointerSens);
-  } else if (inViewport(e)) {
+  if (!isLocked() && inViewport(e)) {
     absoluteMap(e); // locked mode too: pointer works before/without lock
   }
 });
